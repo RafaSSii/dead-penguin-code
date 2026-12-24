@@ -85,3 +85,7 @@ O catálogo embutido, com todas as chaves disponíveis, está em [`src/languages
 - [Scintilla e Lexilla](https://www.scintilla.org/), de Neil Hodgson: componente de edição e analisadores de sintaxe. As licenças estão em `third_party/`.
 - [Catppuccin](https://github.com/catppuccin/catppuccin): paleta Mocha.
 - [Embarcadero Dev-C++](https://github.com/Embarcadero/Dev-Cpp): cores do tema Classic Plus.
+
+## Licença
+
+[MIT](LICENSE). O Scintilla e o Lexilla, em `third_party/`, mantêm as licenças próprias.
