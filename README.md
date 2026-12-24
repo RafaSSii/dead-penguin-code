@@ -4,6 +4,12 @@
 
 Editor de código nativo para Windows, feito para ser mais leve que o VS Code. É um único executável de 2,6 MB em C++ e Win32, sem Electron e sem instalação.
 
+## Baixar
+
+**[Baixar o dpcode.exe](https://github.com/RafaSSii/dead-penguin-code/releases/latest/download/dpcode.exe)** (Windows 10 ou 11, 64 bits). Não precisa instalar: é só abrir.
+
+O programa não tem assinatura digital. Se o SmartScreen mostrar um alerta, clique em "Mais informações" e em "Executar assim mesmo". As versões e o SHA-256 estão em [Releases](https://github.com/RafaSSii/dead-penguin-code/releases).
+
 | Catppuccin Mocha (escuro) | Dev-C++ Classic Plus (claro) |
 |---|---|
 | ![Tema escuro](docs/mocha.png) | ![Tema claro](docs/dev-cpp.png) |
