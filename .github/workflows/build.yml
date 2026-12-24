@@ -1,0 +1,22 @@
+name: Compilar
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar
+        shell: cmd
+        run: build.bat
+      - name: Testar
+        run: python -X utf8 tests/smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dpcode-windows-x64
+          path: build/dpcode.exe
