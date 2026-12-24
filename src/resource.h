@@ -4,4 +4,4 @@
 #define IDR_FONT_REGULAR 3
 #define IDR_FONT_BOLD 4
 #define IDR_FONT_ITALIC 5
-#define DPC_VERSION L"1.0.0"
+#define DPC_VERSION L"1.1.0"
