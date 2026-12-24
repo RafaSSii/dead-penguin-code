@@ -28,7 +28,7 @@ enum Id {
 	IDM_COMMENT, IDM_DUPLICATE, IDM_LINEUP, IDM_LINEDOWN, IDM_DELLINE, IDM_NEXTMATCH, IDM_UPPER, IDM_LOWER, IDM_TRIM,
 	IDM_PALETTE, IDM_QUICKOPEN, IDM_FINDFILES, IDM_GOTO, IDM_BRACE, IDM_NEXTTAB, IDM_PREVTAB,
 	IDM_SIDEBAR, IDM_THEME, IDM_WRAP, IDM_WHITESPACE, IDM_ZOOMIN, IDM_ZOOMOUT, IDM_ZOOMRESET, IDM_FOLDALL, IDM_UNFOLDALL,
-	IDM_LANGUAGE, IDM_ENCODING, IDM_INDENT, IDM_EOL, IDM_FONT, IDM_SETTINGS, IDM_LANGFILE,
+	IDM_LANGUAGE, IDM_ENCODING, IDM_INDENT, IDM_EOL, IDM_FONT, IDM_FONTDEFAULT, IDM_SETTINGS, IDM_LANGFILE,
 	IDM_RUN, IDM_TERMINAL, IDM_ABOUT, IDM_COMPLETE,
 	IDM_T_NEWFILE, IDM_T_NEWDIR, IDM_T_RENAME, IDM_T_DELETE, IDM_T_REVEAL, IDM_T_REFRESH, IDM_T_COPYPATH,
 	IDC_TREE = 300, IDC_FIND, IDC_REPLACE, IDC_PALEDIT, IDC_PALLIST,
@@ -94,6 +94,7 @@ const Cmd kCmds[] = {
 	{IDM_INDENT, L"Escolher recuo...", L"", 0, 0},
 	{IDM_EOL, L"Alternar fim de linha CRLF/LF", L"", 0, 0},
 	{IDM_FONT, L"Escolher fonte...", L"", 0, 0},
+	{IDM_FONTDEFAULT, L"Usar fonte padrão (JetBrains Mono)", L"", 0, 0},
 	{IDM_SETTINGS, L"Abrir settings.ini", L"Ctrl+,", C, VK_OEM_COMMA},
 	{IDM_LANGFILE, L"Adicionar ou alterar linguagens", L"", 0, 0},
 	{IDM_RUN, L"Executar arquivo", L"F5", 0, VK_F5},
@@ -107,7 +108,7 @@ const MenuDef kMenus[] = {
 	{L"&Editar", {IDM_UNDO, IDM_REDO, 0, IDM_CUT, IDM_COPY, IDM_PASTE, IDM_SELECTALL, 0, IDM_FIND, IDM_REPLACE, IDM_FINDNEXT, IDM_FINDPREV, IDM_FINDFILES, 0,
 				  IDM_COMMENT, IDM_DUPLICATE, IDM_LINEUP, IDM_LINEDOWN, IDM_DELLINE, IDM_NEXTMATCH, IDM_COMPLETE, 0, IDM_UPPER, IDM_LOWER, IDM_TRIM}},
 	{L"&Ir", {IDM_QUICKOPEN, IDM_GOTO, IDM_BRACE, 0, IDM_NEXTTAB, IDM_PREVTAB}},
-	{L"E&xibir", {IDM_PALETTE, IDM_SIDEBAR, 0, IDM_THEME, IDM_FONT, IDM_WRAP, IDM_WHITESPACE, 0, IDM_ZOOMIN, IDM_ZOOMOUT, IDM_ZOOMRESET, 0, IDM_FOLDALL, IDM_UNFOLDALL}},
+	{L"E&xibir", {IDM_PALETTE, IDM_SIDEBAR, 0, IDM_THEME, IDM_FONT, IDM_FONTDEFAULT, IDM_WRAP, IDM_WHITESPACE, 0, IDM_ZOOMIN, IDM_ZOOMOUT, IDM_ZOOMRESET, 0, IDM_FOLDALL, IDM_UNFOLDALL}},
 	{L"&Formato", {IDM_LANGUAGE, IDM_ENCODING, IDM_INDENT, IDM_EOL}},
 	{L"E&xecutar", {IDM_RUN, IDM_TERMINAL}},
 	{L"Aj&uda", {IDM_ABOUT}},
@@ -177,6 +178,18 @@ std::wstring LastErrorText() {
 std::string_view Resource(int id) {
 	HRSRC r = FindResourceW(g_inst, MAKEINTRESOURCEW(id), RT_RCDATA);
 	return r ? std::string_view(static_cast<const char *>(LockResource(LoadResource(g_inst, r))), SizeofResource(g_inst, r)) : std::string_view();
+}
+
+// Registra a fonte embutida só para este processo, e só se ela for usada.
+void EnsureFont() {
+	static bool loaded = false;
+	if (loaded || g_cfg.font != kDefaultFont) return;
+	loaded = true;
+	for (const int id : {IDR_FONT_REGULAR, IDR_FONT_BOLD, IDR_FONT_ITALIC}) {
+		const std::string_view data = Resource(id);
+		DWORD n = 0;
+		if (!data.empty()) AddFontMemResourceEx(const_cast<char *>(data.data()), static_cast<DWORD>(data.size()), nullptr, &n);
+	}
 }
 
 std::wstring WindowText(HWND h) {
@@ -258,6 +271,7 @@ struct Session {
 
 Session LoadSettings() {
 	Session s;
+	int version = 1;
 	std::string raw;
 	if (!ReadWhole(SettingsPath(), raw)) return s;
 	std::string_view v = raw;
@@ -272,6 +286,7 @@ Session LoadSettings() {
 		const std::string k = line.substr(0, eq), val = line.substr(eq + 1);
 		const int n = atoi(val.c_str());
 		if (k == "tema") g_cfg.dark = val != "claro";
+		else if (k == "versao") version = n;
 		else if (k == "fonte") { if (!val.empty()) g_cfg.font = val; }
 		else if (k == "tamanho_fonte") g_cfg.fontSize = std::clamp(n, 6, 72);
 		else if (k == "zoom") g_cfg.zoom = std::clamp(n, -10, 40);
@@ -290,6 +305,8 @@ Session LoadSettings() {
 			if (bar != std::string::npos) s.files.emplace_back(Widen(val.substr(bar + 1)), n);
 		}
 	}
+	// A 1.0 gravava o padrão antigo mesmo sem o usuário ter escolhido nada
+	if (version < 2 && g_cfg.font == "Consolas") g_cfg.font = kDefaultFont;
 	return s;
 }
 
@@ -297,6 +314,7 @@ void SaveSettings() {
 	std::string o = "# Dead Penguin Code\n# tema: claro (Dev-C++) ou escuro (Catppuccin Mocha)\n";
 	const auto put = [&](const char *k, const std::string &v) { o += std::string(k) + "=" + v + "\n"; };
 	const auto num = [&](const char *k, int v) { put(k, std::to_string(v)); };
+	num("versao", 2);
 	put("tema", g_cfg.dark ? "escuro" : "claro");
 	put("fonte", g_cfg.font);
 	num("tamanho_fonte", g_cfg.fontSize);
@@ -690,6 +708,7 @@ bool Save(Doc &d) {
 	if (ok && _wcsicmp(d.path.c_str(), SettingsPath().c_str()) == 0) {
 		// Editou as próprias configurações: vale na hora
 		LoadSettings();
+		EnsureFont();
 		ApplyUiTheme();
 		Layout();
 	}
@@ -1500,13 +1519,18 @@ void RunCommand(int id) {
 		break;
 	}
 	case IDM_FONT: PickFont(); break;
+	case IDM_FONTDEFAULT:
+		g_cfg.font = kDefaultFont;
+		EnsureFont();
+		for (auto &x : g_docs) ApplyStyle(*x, g_cfg);
+		break;
 	case IDM_SETTINGS: SaveSettings(); OpenPath(SettingsPath()); break;
 	case IDM_LANGFILE: OpenLanguagesFile(); break;
 	case IDM_RUN: RunFile(); break;
 	case IDM_TERMINAL: OpenTerminal(); break;
 	case IDM_ABOUT:
 		Ask(L"Dead Penguin Code " DPC_VERSION L"\n\nEditor nativo e leve, com " + std::to_wstring(Languages().size()) +
-				L" linguagens.\n\nUsa Scintilla e Lexilla, de Neil Hodgson.\nTemas: Dev-C++ Classic Plus e Catppuccin Mocha.", MB_ICONINFORMATION);
+				L" linguagens.\n\nUsa Scintilla e Lexilla, de Neil Hodgson.\nTemas: Dev-C++ Classic Plus e Catppuccin Mocha.\nFonte: JetBrains Mono (Nerd Font), licença OFL.", MB_ICONINFORMATION);
 		break;
 	}
 }
@@ -2122,6 +2146,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
 
 	InitDataDir();
 	const Session session = LoadSettings();
+	EnsureFont();
 	std::string user;
 	ReadWhole(g_dataDir + L"\\languages.conf", user);
 	LoadLanguages(Resource(IDR_LANGUAGES), user);

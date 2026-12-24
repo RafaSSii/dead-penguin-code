@@ -2,5 +2,6 @@
 *.bat text eol=crlf
 *.ico binary
 *.png binary
+*.ttf binary
 third_party/** linguist-vendored
 src/lexer_styles.inc linguist-generated

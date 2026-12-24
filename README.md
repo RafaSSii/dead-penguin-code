@@ -2,7 +2,7 @@
 
 # Dead Penguin Code
 
-Editor de código nativo para Windows, feito para ser mais leve que o VS Code. É um único executável de 2,6 MB em C++ e Win32, sem Electron e sem instalação.
+Editor de código nativo para Windows, feito para ser mais leve que o VS Code. É um único executável de 5,1 MB em C++ e Win32, sem Electron e sem instalação.
 
 ## Baixar
 
@@ -20,10 +20,10 @@ Mesmo arquivo C++ aberto, no mesmo computador (Windows 11), com o VS Code em per
 
 | | Dead Penguin Code | VS Code |
 |---|---:|---:|
-| Memória RAM | 2,5 MB | cerca de 1.100 MB |
+| Memória RAM | 2,5 MB | cerca de 1.140 MB |
 | Processos | 1 | 9 |
-| Espaço em disco | 2,6 MB | 1.076 MB |
-| Até a janela aparecer | 0,08 a 0,25 s | 0,31 a 0,43 s |
+| Espaço em disco | 5,1 MB | 1.076 MB |
+| Até a janela aparecer | 0,13 a 0,30 s | 0,53 a 1,19 s |
 
 Os números variam de máquina para máquina. Para medir na sua: `powershell -ExecutionPolicy Bypass -File tests\medir.ps1`.
 
@@ -32,7 +32,7 @@ O VS Code faz coisas que este editor não faz: extensões, depurador, Git integr
 ## Recursos
 
 - **239 linguagens** com realce de sintaxe, de Ada a Zig. Extensões desconhecidas recebem um realce genérico, e você pode [adicionar linguagens](#adicionar-uma-linguagem).
-- **Fonte Consolas 12**, a padrão do Vim no Windows. O Neovim no terminal usa a fonte do próprio terminal. Para trocar: Exibir > Escolher fonte.
+- **Fonte JetBrains Mono** (Nerd Font, com ícones) embutida: não precisa instalar. Para trocar: Exibir > Escolher fonte.
 - Abas, explorador de arquivos, sessão restaurada e zoom.
 - Vários cursores, dobra de código, sugestão de palavras, fechamento de pares e recuo automático.
 - Localizar e substituir com expressões regulares, e busca em toda a pasta.
@@ -90,8 +90,9 @@ O catálogo embutido, com todas as chaves disponíveis, está em [`src/languages
 
 - [Scintilla e Lexilla](https://www.scintilla.org/), de Neil Hodgson: componente de edição e analisadores de sintaxe. As licenças estão em `third_party/`.
 - [Catppuccin](https://github.com/catppuccin/catppuccin): paleta Mocha.
+- [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), na versão da [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts): fonte padrão, sob a licença OFL.
 - [Embarcadero Dev-C++](https://github.com/Embarcadero/Dev-Cpp): cores do tema Classic Plus.
 
 ## Licença
 
-[MIT](LICENSE). O Scintilla e o Lexilla, em `third_party/`, mantêm as licenças próprias.
+[MIT](LICENSE). O Scintilla, o Lexilla e a JetBrains Mono, em `third_party/`, mantêm as licenças próprias.

@@ -6,8 +6,11 @@
 enum class Enc { Utf8, Utf8Bom, Utf16LE, Utf16BE, Ansi };
 const wchar_t *EncName(Enc e);
 
+// Embutida no executável (third_party/jetbrains-mono)
+inline constexpr char kDefaultFont[] = "JetBrainsMono NFM";
+
 struct EditorConfig {
-	std::string font = "Consolas";  // padrão do Vim no Windows (DEFAULT_FONT_HEIGHT = 16 px = 12 pt)
+	std::string font = kDefaultFont;
 	int fontSize = 12;
 	int zoom = 0;
 	bool dark = true;

@@ -3,6 +3,9 @@
 
 IDI_APP ICON "app.ico"
 IDR_LANGUAGES RCDATA "../src/languages.conf"
+IDR_FONT_REGULAR RCDATA "../third_party/jetbrains-mono/JetBrainsMonoNerdFontMono-Regular.ttf"
+IDR_FONT_BOLD RCDATA "../third_party/jetbrains-mono/JetBrainsMonoNerdFontMono-Bold.ttf"
+IDR_FONT_ITALIC RCDATA "../third_party/jetbrains-mono/JetBrainsMonoNerdFontMono-Italic.ttf"
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "app.manifest"
 
 VS_VERSION_INFO VERSIONINFO

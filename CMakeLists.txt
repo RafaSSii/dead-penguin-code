@@ -27,8 +27,9 @@ add_library(lexilla STATIC ${LEXILLA})
 target_include_directories(lexilla PUBLIC third_party/lexilla/include PRIVATE third_party/lexilla/lexlib third_party/scintilla/include)
 
 add_executable(dpcode WIN32 src/main.cpp src/editor.cpp src/languages.cpp src/theme.cpp res/app.rc)
+file(GLOB JBMONO CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/third_party/jetbrains-mono/*.ttf)
 set_source_files_properties(res/app.rc PROPERTIES OBJECT_DEPENDS
-  "${CMAKE_SOURCE_DIR}/src/languages.conf;${CMAKE_SOURCE_DIR}/res/app.ico;${CMAKE_SOURCE_DIR}/res/app.manifest")
+  "${JBMONO};${CMAKE_SOURCE_DIR}/src/languages.conf;${CMAKE_SOURCE_DIR}/res/app.ico;${CMAKE_SOURCE_DIR}/res/app.manifest")
 target_compile_options(dpcode PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4>)
 target_link_options(dpcode PRIVATE /MANIFEST:NO)
 target_link_libraries(dpcode PRIVATE scintilla lexilla comctl32 comdlg32 dwmapi gdi32 imm32 msimg32 ole32 oleaut32

@@ -230,7 +230,15 @@ def main():
         check("localizar na pasta", (app.title(), app.msg(2166, app.msg(2008))), ("a.c - proj - Dead Penguin Code", 1))
         app.cmd("IDM_THEME")
         app.close()
-        check("tema salvo", "tema=claro" in (tmp / "settings.ini").read_text(encoding="utf-8"), True)
+        ini = (tmp / "settings.ini").read_text(encoding="utf-8")
+        check("tema salvo", "tema=claro" in ini, True)
+        check("fonte padrão", "fonte=JetBrainsMono NFM\n" in ini, True)
+        for version, want in (("", "JetBrainsMono NFM"), ("versao=2\n", "Consolas")):
+            (tmp / "settings.ini").write_text(version + "fonte=Consolas\n", encoding="utf-8")
+            app = App(exe)
+            app.close()
+            got = re.search(r"^fonte=(.*)$", (tmp / "settings.ini").read_text(encoding="utf-8"), re.M)[1]
+            check("Consolas " + ("escolhida é mantida" if version else "da versão 1.0 vira o novo padrão"), got, want)
 
         # Todos os lexers do catálogo abrem e realçam sem derrubar o programa
         conf = (ROOT / "src/languages.conf").read_text(encoding="utf-8")
