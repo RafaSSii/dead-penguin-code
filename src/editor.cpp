@@ -13,6 +13,35 @@
 namespace {
 
 constexpr int kIndicatorMatch = 8;  // INDICATOR_CONTAINER
+bool g_markLine = false;
+COLORREF g_lineFg, g_lineBg;
+
+// O Scintilla usa uma só cor na margem: redesenha por cima o número da linha do cursor.
+void PaintLineNumber(HWND h) {
+	const LRESULT margin = Sci(h, SCI_GETMARGINWIDTHN, 0);
+	const LRESULT line = Sci(h, SCI_LINEFROMPOSITION, Sci(h, SCI_GETCURRENTPOS));
+	const int y = static_cast<int>(Sci(h, SCI_POINTYFROMPOSITION, 0, Sci(h, SCI_POSITIONFROMLINE, line)));
+	const int height = static_cast<int>(Sci(h, SCI_TEXTHEIGHT, line));
+	RECT r;
+	GetClientRect(h, &r);
+	if (!margin || y + height <= 0 || y >= r.bottom || !Sci(h, SCI_GETLINEVISIBLE, line)) return;
+	char face[LF_FACESIZE * 4] = "";
+	Sci(h, SCI_STYLEGETFONT, STYLE_LINENUMBER, face);
+	const int size = std::max<int>(2, static_cast<int>(Sci(h, SCI_STYLEGETSIZE, STYLE_LINENUMBER) + Sci(h, SCI_GETZOOM)));
+	HFONT font = CreateFontW(-MulDiv(size, GetDpiForWindow(h), 72), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, Widen(face).c_str());
+	HDC dc = GetDC(h);
+	HGDIOBJ old = SelectObject(dc, font);
+	const std::wstring n = std::to_wstring(line + 1);
+	SIZE z{};
+	GetTextExtentPoint32W(dc, n.c_str(), static_cast<int>(n.size()), &z);
+	SetTextColor(dc, g_lineFg);
+	SetBkColor(dc, g_lineBg);
+	const RECT box{0, y, static_cast<LONG>(margin), y + height};
+	ExtTextOutW(dc, static_cast<int>(margin) - z.cx - 3, y + static_cast<int>(Sci(h, SCI_GETEXTRAASCENT)), ETO_OPAQUE | ETO_CLIPPED, &box, n.c_str(), static_cast<UINT>(n.size()), nullptr);
+	SelectObject(dc, old);
+	ReleaseDC(h, dc);
+	DeleteObject(font);
+}
 
 LRESULT CALLBACK EditorProc(HWND h, UINT msg, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
 	switch (msg) {
@@ -46,6 +75,11 @@ LRESULT CALLBACK EditorProc(HWND h, UINT msg, WPARAM w, LPARAM l, UINT_PTR, DWOR
 				Sci(h, SCI_DELETERANGE, p, 1);
 		}
 		break;
+	case WM_PAINT: {
+		const LRESULT r = DefSubclassProc(h, msg, w, l);
+		if (g_markLine && !w) PaintLineNumber(h);
+		return r;
+	}
 	case WM_DROPFILES:
 		return SendMessageW(GetParent(h), msg, w, l);
 	case WM_NCDESTROY:
@@ -277,6 +311,9 @@ void ApplyStyle(Doc &d, const EditorConfig &cfg) {
 
 	Sci(s, SCI_STYLESETFORE, STYLE_LINENUMBER, t.gutterFg);
 	Sci(s, SCI_STYLESETBACK, STYLE_LINENUMBER, t.gutterBg);
+	g_markLine = t.gutterActive != t.gutterFg;
+	g_lineFg = t.gutterActive;
+	g_lineBg = t.gutterBg;
 	Sci(s, SCI_STYLESETFORE, STYLE_INDENTGUIDE, t.guide);
 	for (const int b : {STYLE_BRACELIGHT, STYLE_BRACEBAD}) {
 		Sci(s, SCI_STYLESETFORE, b, b == STYLE_BRACELIGHT ? t.braceFg : t.cls[static_cast<int>(Cls::Error)].fg);
@@ -531,6 +568,13 @@ void OnUpdateUI(Doc &d) {
 	digits[n] = 0;
 	const LRESULT width = Sci(s, SCI_TEXTWIDTH, STYLE_LINENUMBER, digits) + MulDiv(16, GetDpiForWindow(s), 96);
 	if (Sci(s, SCI_GETMARGINWIDTHN, 0) != width) Sci(s, SCI_SETMARGINWIDTHN, 0, width);
+	if (const Sci_Position line = Sci(s, SCI_LINEFROMPOSITION, pos); g_markLine && line != d.caretLine) {
+		d.caretLine = line;
+		RECT r;
+		GetClientRect(s, &r);
+		r.right = static_cast<LONG>(width);
+		InvalidateRect(s, &r, FALSE);
+	}
 }
 
 void OnMarginClick(Doc &d, const SCNotification &n) {

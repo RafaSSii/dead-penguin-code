@@ -32,6 +32,7 @@ struct Doc {
 	// parênteses e aspas inseridos sozinhos: digitar o fechamento passa por cima
 	int autoClosed = 0;
 	Sci_Position autoLine = -1;
+	Sci_Position caretLine = -1;
 };
 
 bool FileTime(const std::wstring &path, FILETIME &ft);

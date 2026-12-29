@@ -14,16 +14,20 @@ O programa não tem assinatura digital. Se o SmartScreen mostrar um alerta, cliq
 |---|---|
 | ![Tema escuro](docs/mocha.png) | ![Tema claro](docs/dev-cpp.png) |
 
+| Tela inicial | Paleta de comandos |
+|---|---|
+| ![Tela inicial](docs/inicio.png) | ![Paleta](docs/paleta.png) |
+
 ## Quanto ele pesa
 
 Mesmo arquivo C++ aberto, no mesmo computador (Windows 11), com o VS Code em perfil limpo e sem extensões:
 
 | | Dead Penguin Code | VS Code |
 |---|---:|---:|
-| Memória RAM | 2,5 MB | cerca de 1.140 MB |
+| Memória RAM | 2,6 MB | 1.110 a 1.330 MB |
 | Processos | 1 | 9 |
 | Espaço em disco | 5,1 MB | 1.076 MB |
-| Até a janela aparecer | 0,13 a 0,30 s | 0,53 a 1,19 s |
+| Até a janela aparecer | 0,06 a 0,21 s | 0,29 a 0,53 s |
 
 Os números variam de máquina para máquina. Para medir na sua: `powershell -ExecutionPolicy Bypass -File tests\medir.ps1`.
 
@@ -32,6 +36,7 @@ O VS Code faz coisas que este editor não faz: extensões, depurador, Git integr
 ## Recursos
 
 - **239 linguagens** com realce de sintaxe, de Ada a Zig. Extensões desconhecidas recebem um realce genérico, e você pode [adicionar linguagens](#adicionar-uma-linguagem).
+- **Visual inspirado no [LazyVim](https://www.lazyvim.org/)**: tela inicial com atalhos de uma tecla, abas e explorador com ícones, barra de status com o modo e o ramo do Git, e paleta flutuante. É só a aparência: a edição é a comum, sem os modos do Vim.
 - **Fonte JetBrains Mono** (Nerd Font, com ícones) embutida: não precisa instalar. Para trocar: Exibir > Escolher fonte.
 - Abas, explorador de arquivos, sessão restaurada e zoom.
 - Vários cursores, dobra de código, sugestão de palavras, fechamento de pares e recuo automático.
@@ -46,6 +51,8 @@ O VS Code faz coisas que este editor não faz: extensões, depurador, Git integr
 |---|---|
 | `Ctrl+Shift+P` | Paleta de comandos |
 | `Ctrl+P` | Ir para arquivo |
+| `Ctrl+R` | Arquivos recentes |
+| `Alt` | Mostrar o menu (também no botão ≡, à direita das abas) |
 | `Ctrl+Shift+F` | Localizar na pasta |
 | `Ctrl+F` / `Ctrl+H` | Localizar / substituir |
 | `Ctrl+D` | Selecionar a próxima ocorrência igual |

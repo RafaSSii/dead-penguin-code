@@ -4,6 +4,7 @@
 #include <thread>
 
 #include "editor.h"
+#include "icons.h"
 #include "resource.h"
 
 #include <commctrl.h>
@@ -20,7 +21,8 @@ namespace {
 constexpr wchar_t kClass[] = L"DeadPenguinCode";
 constexpr wchar_t kApp[] = L"Dead Penguin Code";
 constexpr UINT WM_RESULTS = WM_APP + 1;
-constexpr UINT_PTR kTimerMatches = 1, kTimerSearch = 2;
+constexpr UINT_PTR kTimerMatches = 1, kTimerSearch = 2, kTimerClock = 3;
+constexpr size_t kMaxRecent = 30;
 
 enum Id {
 	IDM_NEW = 100, IDM_OPEN, IDM_OPENFOLDER, IDM_SAVE, IDM_SAVEAS, IDM_SAVEALL, IDM_CLOSE, IDM_EXIT, IDM_REOPEN,
@@ -29,7 +31,7 @@ enum Id {
 	IDM_PALETTE, IDM_QUICKOPEN, IDM_FINDFILES, IDM_GOTO, IDM_BRACE, IDM_NEXTTAB, IDM_PREVTAB,
 	IDM_SIDEBAR, IDM_THEME, IDM_WRAP, IDM_WHITESPACE, IDM_ZOOMIN, IDM_ZOOMOUT, IDM_ZOOMRESET, IDM_FOLDALL, IDM_UNFOLDALL,
 	IDM_LANGUAGE, IDM_ENCODING, IDM_INDENT, IDM_EOL, IDM_FONT, IDM_FONTDEFAULT, IDM_SETTINGS, IDM_LANGFILE,
-	IDM_RUN, IDM_TERMINAL, IDM_ABOUT, IDM_COMPLETE,
+	IDM_RUN, IDM_TERMINAL, IDM_ABOUT, IDM_COMPLETE, IDM_RECENT, IDM_MENUBAR, IDM_MENU,
 	IDM_T_NEWFILE, IDM_T_NEWDIR, IDM_T_RENAME, IDM_T_DELETE, IDM_T_REVEAL, IDM_T_REFRESH, IDM_T_COPYPATH,
 	IDC_TREE = 300, IDC_FIND, IDC_REPLACE, IDC_PALEDIT, IDC_PALLIST,
 };
@@ -76,11 +78,13 @@ const Cmd kCmds[] = {
 	{IDM_COMPLETE, L"Sugerir palavra", L"Ctrl+Espaço", C, VK_SPACE},
 	{IDM_PALETTE, L"Paleta de comandos", L"Ctrl+Shift+P", C | S, 'P'},
 	{IDM_QUICKOPEN, L"Ir para arquivo", L"Ctrl+P", C, 'P'},
+	{IDM_RECENT, L"Arquivos recentes", L"Ctrl+R", C, 'R'},
 	{IDM_GOTO, L"Ir para linha", L"Ctrl+G", C, 'G'},
 	{IDM_BRACE, L"Ir para o par do delimitador", L"Ctrl+B", C, 'B'},
 	{IDM_NEXTTAB, L"Próxima aba", L"Ctrl+Tab", C, VK_TAB},
 	{IDM_PREVTAB, L"Aba anterior", L"Ctrl+Shift+Tab", C | S, VK_TAB},
 	{IDM_SIDEBAR, L"Mostrar ou ocultar explorador", L"Ctrl+Shift+E", C | S, 'E'},
+	{IDM_MENUBAR, L"Mostrar ou ocultar barra de menu", L"", 0, 0},
 	{IDM_THEME, L"Alternar tema claro/escuro", L"Ctrl+Shift+L", C | S, 'L'},
 	{IDM_WRAP, L"Quebra automática de linha", L"Alt+Z", A, 'Z'},
 	{IDM_WHITESPACE, L"Mostrar espaços e tabulações", L"", 0, 0},
@@ -107,8 +111,8 @@ const MenuDef kMenus[] = {
 	{L"&Arquivo", {IDM_NEW, IDM_OPEN, IDM_OPENFOLDER, 0, IDM_SAVE, IDM_SAVEAS, IDM_SAVEALL, 0, IDM_SETTINGS, IDM_LANGFILE, 0, IDM_CLOSE, IDM_REOPEN, IDM_EXIT}},
 	{L"&Editar", {IDM_UNDO, IDM_REDO, 0, IDM_CUT, IDM_COPY, IDM_PASTE, IDM_SELECTALL, 0, IDM_FIND, IDM_REPLACE, IDM_FINDNEXT, IDM_FINDPREV, IDM_FINDFILES, 0,
 				  IDM_COMMENT, IDM_DUPLICATE, IDM_LINEUP, IDM_LINEDOWN, IDM_DELLINE, IDM_NEXTMATCH, IDM_COMPLETE, 0, IDM_UPPER, IDM_LOWER, IDM_TRIM}},
-	{L"&Ir", {IDM_QUICKOPEN, IDM_GOTO, IDM_BRACE, 0, IDM_NEXTTAB, IDM_PREVTAB}},
-	{L"E&xibir", {IDM_PALETTE, IDM_SIDEBAR, 0, IDM_THEME, IDM_FONT, IDM_FONTDEFAULT, IDM_WRAP, IDM_WHITESPACE, 0, IDM_ZOOMIN, IDM_ZOOMOUT, IDM_ZOOMRESET, 0, IDM_FOLDALL, IDM_UNFOLDALL}},
+	{L"&Ir", {IDM_QUICKOPEN, IDM_RECENT, IDM_GOTO, IDM_BRACE, 0, IDM_NEXTTAB, IDM_PREVTAB}},
+	{L"E&xibir", {IDM_PALETTE, IDM_SIDEBAR, IDM_MENUBAR, 0, IDM_THEME, IDM_FONT, IDM_FONTDEFAULT, IDM_WRAP, IDM_WHITESPACE, 0, IDM_ZOOMIN, IDM_ZOOMOUT, IDM_ZOOMRESET, 0, IDM_FOLDALL, IDM_UNFOLDALL}},
 	{L"&Formato", {IDM_LANGUAGE, IDM_ENCODING, IDM_INDENT, IDM_EOL}},
 	{L"E&xecutar", {IDM_RUN, IDM_TERMINAL}},
 	{L"Aj&uda", {IDM_ABOUT}},
@@ -116,15 +120,17 @@ const MenuDef kMenus[] = {
 
 struct TreeNode { std::wstring path; bool dir; bool loaded; };
 
-enum class Pal { None, Files, Commands, Languages, Goto, Encoding, Indent, Search };
+enum class Pal { None, Files, Commands, Languages, Goto, Encoding, Indent, Search, Recent };
 struct PalItem { std::wstring label, detail; int value = 0; std::wstring path; int line = 0; };
 struct Results { unsigned gen; bool files; std::vector<PalItem> items; };
 
 struct Button { RECT rc; int id; const wchar_t *text; bool on; };
 
 HINSTANCE g_inst;
-HWND g_main, g_tree, g_find, g_findEdit, g_replEdit, g_pal, g_palEdit, g_palList;
-HFONT g_ui;
+HWND g_main, g_tree, g_find, g_findEdit, g_replEdit, g_pal, g_palEdit, g_palList, g_dash;
+HFONT g_ui, g_bold, g_icons, g_sep;  // g_sep: divisores com a altura da barra de status
+HMENU g_menu;
+HIMAGELIST g_blank;  // só reserva o espaço do ícone na árvore
 HBRUSH g_brPanel, g_brInput;
 std::vector<std::unique_ptr<Doc>> g_docs;
 int g_active = -1;
@@ -138,6 +144,12 @@ std::vector<RECT> g_tabRects;
 std::vector<Button> g_status;
 std::vector<std::wstring> g_closed;
 int g_untitled = 0;
+bool g_home = false;     // tela inicial no lugar do editor vazio
+bool g_menuBar = false;  // o LazyVim não tem menu; Alt mostra o nosso por um instante
+RECT g_menuBtn{};
+std::wstring g_branch;
+std::vector<std::wstring> g_recent;
+int g_dashSel = 0;
 
 bool g_replaceMode = false, g_matchCase = false, g_wholeWord = false, g_regex = false, g_badRegex = false;
 std::vector<std::pair<Sci_Position, Sci_Position>> g_matches;
@@ -148,20 +160,27 @@ Pal g_palMode = Pal::None;
 std::vector<PalItem> g_palAll, g_palShown;
 std::atomic<unsigned> g_gen{0};
 bool g_palBusy = false;
+const wchar_t *g_palTitle = L"";
+int g_palTotal = 0;
 bool g_checking = false;
 
 const Theme &T() { return GetTheme(g_cfg.dark); }
 int Dpi(int v) { return MulDiv(v, static_cast<int>(GetDpiForWindow(g_main)), 96); }
 Doc *Cur() { return g_active >= 0 && g_active < static_cast<int>(g_docs.size()) ? g_docs[g_active].get() : nullptr; }
-int TabH() { return Dpi(34); }
+int TabH() { return Dpi(32); }
 int StatusH() { return Dpi(24); }
 int FindH() { return g_find && IsWindowVisible(g_find) ? Dpi(g_replaceMode ? 72 : 40) : 0; }
-int SideW() { return g_sidebar ? Dpi(g_sideWidth) : 0; }
+int SideW() { return g_sidebar && !(g_home && g_folder.empty()) ? Dpi(g_sideWidth) : 0; }
 
 void Layout();
 void RunCommand(int id);
 void OpenPalette(Pal mode);
 void ClosePalette();
+void FocusEditor();
+void ReadBranch();
+void NewDoc();
+void StartClock();
+int TreeIconW() { return Dpi(38); }
 void RefreshMatches();
 bool OpenPath(const std::wstring &path, int line = 0);
 
@@ -180,11 +199,8 @@ std::string_view Resource(int id) {
 	return r ? std::string_view(static_cast<const char *>(LockResource(LoadResource(g_inst, r))), SizeofResource(g_inst, r)) : std::string_view();
 }
 
-// Registra a fonte embutida só para este processo, e só se ela for usada.
+// Registra a fonte embutida só para este processo. A interface usa sempre ela, por causa dos ícones.
 void EnsureFont() {
-	static bool loaded = false;
-	if (loaded || g_cfg.font != kDefaultFont) return;
-	loaded = true;
 	for (const int id : {IDR_FONT_REGULAR, IDR_FONT_BOLD, IDR_FONT_ITALIC}) {
 		const std::string_view data = Resource(id);
 		DWORD n = 0;
@@ -227,6 +243,18 @@ int TextWidth(HDC dc, const std::wstring &s) {
 	SIZE z{};
 	GetTextExtentPoint32W(dc, s.c_str(), static_cast<int>(s.size()), &z);
 	return z.cx;
+}
+
+void Glyph(HDC dc, const wchar_t *g, const RECT &r, COLORREF c, HFONT font = nullptr) {
+	HGDIOBJ old = SelectObject(dc, font ? font : g_icons);
+	Label(dc, g, r, c, DT_CENTER | DT_NOCLIP);
+	SelectObject(dc, old);
+}
+
+void LabelBold(HDC dc, const std::wstring &s, const RECT &r, COLORREF c, UINT flags = DT_LEFT) {
+	HGDIOBJ old = SelectObject(dc, g_bold);
+	Label(dc, s, r, c, flags);
+	SelectObject(dc, old);
 }
 
 // Pintura sem piscar: desenha em memória e copia uma vez.
@@ -274,6 +302,7 @@ Session LoadSettings() {
 	int version = 1;
 	std::string raw;
 	if (!ReadWhole(SettingsPath(), raw)) return s;
+	g_recent.clear();
 	std::string_view v = raw;
 	if (v.substr(0, 3) == "\xEF\xBB\xBF") v.remove_prefix(3);
 	while (!v.empty()) {
@@ -295,6 +324,8 @@ Session LoadSettings() {
 		else if (k == "fechar_pares") g_cfg.autoClose = n;
 		else if (k == "autocompletar") g_cfg.autoComplete = n;
 		else if (k == "explorador") g_sidebar = n;
+		else if (k == "barra_menu") g_menuBar = n;
+		else if (k == "recente") { if (g_recent.size() < kMaxRecent) g_recent.push_back(Widen(val)); }
 		else if (k == "largura_explorador") g_sideWidth = std::clamp(n, 120, 900);
 		else if (k == "pasta") g_folder = Widen(val);
 		else if (k == "ativo") s.active = n;
@@ -326,6 +357,7 @@ void SaveSettings() {
 	o += "\n# sessão\n";
 	num("explorador", g_sidebar);
 	num("largura_explorador", g_sideWidth);
+	num("barra_menu", g_menuBar);
 	put("pasta", Narrow(g_folder));
 	WINDOWPLACEMENT wp{sizeof(wp)};
 	if (GetWindowPlacement(g_main, &wp)) {
@@ -341,6 +373,7 @@ void SaveSettings() {
 		index++;
 	}
 	num("ativo", active);
+	for (const auto &p : g_recent) put("recente", Narrow(p));
 	SHCreateDirectoryExW(nullptr, g_dataDir.c_str(), nullptr);
 	WriteWhole(SettingsPath(), o);
 }
@@ -382,14 +415,25 @@ void ApplyUiTheme() {
 		ThemeWindow(d->sci);
 		ApplyStyle(*d, g_cfg);
 	}
-	DrawMenuBar(g_main);
+	if (GetMenu(g_main)) DrawMenuBar(g_main);
 	RedrawWindow(g_main, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
 }
 
 void MakeFonts() {
-	if (g_ui) DeleteObject(g_ui);
-	g_ui = CreateFontW(-Dpi(12), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+	const auto make = [](HFONT &f, int height, int weight) {
+		if (f) DeleteObject(f);
+		f = CreateFontW(height, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, Widen(kDefaultFont).c_str());
+	};
+	make(g_ui, -Dpi(13), FW_NORMAL);
+	make(g_bold, -Dpi(13), FW_BOLD);
+	make(g_icons, -Dpi(18), FW_NORMAL);
+	make(g_sep, StatusH(), FW_NORMAL);
 	for (HWND h : {g_tree, g_findEdit, g_replEdit, g_palEdit, g_palList}) SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(g_ui), TRUE);
+	HIMAGELIST blank = ImageList_Create(TreeIconW(), 1, ILC_COLOR, 1, 0);
+	TreeView_SetImageList(g_tree, blank, TVSIL_NORMAL);
+	if (g_blank) ImageList_Destroy(g_blank);
+	g_blank = blank;
+	TreeView_SetIndent(g_tree, Dpi(16));
 	TreeView_SetItemHeight(g_tree, Dpi(24));
 	SendMessageW(g_palList, LB_SETITEMHEIGHT, 0, Dpi(26));
 }
@@ -426,6 +470,7 @@ void PaintMenuItem(const UahDrawItem &d) {
 
 void PaintMenuLine() {
 	// O Windows deixa uma linha clara entre o menu e a área do cliente
+	if (!GetMenu(g_main)) return;
 	RECT c, w;
 	GetClientRect(g_main, &c);
 	MapWindowPoints(g_main, nullptr, reinterpret_cast<POINT *>(&c), 2);
@@ -474,7 +519,8 @@ HACCEL BuildAccel() {
 void UpdateTitle() {
 	const Doc *d = Cur();
 	std::wstring t = kApp;
-	if (d) t = (d->dirty ? L"● " : L"") + d->title + (g_folder.empty() ? L"" : L" - " + FileName(g_folder)) + L" - " + kApp;
+	if (g_home) t = (g_folder.empty() ? L"" : FileName(g_folder) + L" - ") + kApp;
+	else if (d) t = (d->dirty ? L"● " : L"") + d->title + (g_folder.empty() ? L"" : L" - " + FileName(g_folder)) + L" - " + kApp;
 	SetWindowTextW(g_main, t.c_str());
 }
 
@@ -491,11 +537,18 @@ void MeasureTabs(bool reveal) {
 	HGDIOBJ old = SelectObject(dc, g_ui);
 	RECT c;
 	GetClientRect(g_main, &c);
-	const int left = SideW(), width = c.right - left;
+	const int left = SideW(), width = c.right - left - Dpi(40);
+	g_menuBtn = {c.right - Dpi(40), 0, c.right, TabH()};
+	if (g_home) {
+		g_tabRects.clear();
+		SelectObject(dc, old);
+		ReleaseDC(g_main, dc);
+		return;
+	}
 	std::vector<int> w;
 	int total = 0;
 	for (const auto &d : g_docs) {
-		w.push_back(std::min(TextWidth(dc, d->title), Dpi(220)) + Dpi(48));
+		w.push_back(std::min(TextWidth(dc, d->title), Dpi(240)) + Dpi(68));
 		total += w.back();
 	}
 	SelectObject(dc, old);
@@ -515,17 +568,53 @@ void MeasureTabs(bool reveal) {
 	}
 }
 
+void FocusEditor() {
+	if (g_home) SetFocus(g_dash);
+	else if (Doc *d = Cur()) SetFocus(d->sci);
+}
+
+// Ramo do Git lido direto de .git/HEAD, sem executar o git.
+void ReadBranch() {
+	g_branch.clear();
+	const Doc *d = Cur();
+	std::wstring dir = d && !d->path.empty() ? DirName(d->path) : g_folder;
+	for (; !dir.empty(); dir = DirName(dir)) {
+		std::wstring git = dir + L"\\.git";
+		std::string s;
+		if (!Exists(git)) continue;
+		if (!IsDir(git)) {
+			// Árvore de trabalho ligada ou submódulo: o arquivo aponta para a pasta de verdade
+			if (!ReadWhole(git, s) || s.rfind("gitdir: ", 0) != 0) return;
+			std::wstring to = Widen(s.substr(8, s.find_first_of("\r\n") - 8));
+			std::replace(to.begin(), to.end(), L'/', L'\\');
+			git = to.size() > 1 && (to[1] == L':' || to[0] == L'\\') ? to : dir + L"\\" + to;
+		}
+		if (!ReadWhole(git + L"\\HEAD", s)) return;
+		s = s.substr(0, s.find_first_of("\r\n"));
+		g_branch = Widen(s.rfind("ref: refs/heads/", 0) == 0 ? s.substr(16) : s.substr(0, 7));
+		return;
+	}
+}
+
+void Remember(const std::wstring &path) {
+	std::erase_if(g_recent, [&](const std::wstring &p) { return _wcsicmp(p.c_str(), path.c_str()) == 0; });
+	g_recent.insert(g_recent.begin(), path);
+	if (g_recent.size() > kMaxRecent) g_recent.pop_back();
+}
+
 void Activate(int i) {
 	if (i < 0 || i >= static_cast<int>(g_docs.size())) return;
 	Doc *old = Cur();
 	g_active = i;
 	Layout();
-	ShowWindow(g_docs[i]->sci, SW_SHOW);
+	ShowWindow(g_docs[i]->sci, g_home ? SW_HIDE : SW_SHOW);
 	// Escondida, a janela guarda a barra horizontal de quando tinha largura zero: recria a barra
 	Sci(g_docs[i]->sci, SCI_SETHSCROLLBAR, 0);
 	Sci(g_docs[i]->sci, SCI_SETHSCROLLBAR, 1);
 	if (old && old != g_docs[i].get()) ShowWindow(old->sci, SW_HIDE);
-	SetFocus(g_docs[i]->sci);
+	FocusEditor();
+	ReadBranch();
+	InvalidateRect(g_tree, nullptr, FALSE);
 	g_matchesStale = true;
 	if (FindH()) RefreshMatches();
 	MeasureTabs(true);
@@ -550,6 +639,18 @@ void NewDoc() {
 	Sci(d->sci, SCI_SETSAVEPOINT);
 	ApplyLanguage(*d, g_cfg);
 	Activate(static_cast<int>(g_docs.size()) - 1);
+}
+
+void GoHome() {
+	g_home = true;
+	NewDoc();
+	g_untitled--;
+}
+
+void LeaveHome() {
+	if (!g_home) return;
+	g_home = false;
+	Activate(g_active);
 }
 
 void GotoLine(Doc &d, int line) {
@@ -603,6 +704,7 @@ void OpenFolder(const std::wstring &dir) {
 		g_sidebar = true;
 		FillDir(TVI_ROOT, g_folder);
 	}
+	ReadBranch();
 	Layout();
 	UpdateTitle();
 }
@@ -652,6 +754,8 @@ bool OpenPath(const std::wstring &raw, int line) {
 		Ask(L"Não foi possível abrir:\n" + path + L"\n\n" + why, MB_ICONERROR);
 		return false;
 	}
+	Remember(path);
+	g_home = false;
 	Activate(reuse ? g_active : static_cast<int>(g_docs.size()) - 1);
 	if (line) GotoLine(*d, line);
 	return true;
@@ -708,7 +812,7 @@ bool Save(Doc &d) {
 	if (ok && _wcsicmp(d.path.c_str(), SettingsPath().c_str()) == 0) {
 		// Editou as próprias configurações: vale na hora
 		LoadSettings();
-		EnsureFont();
+		SetMenu(g_main, g_menuBar ? g_menu : nullptr);
 		ApplyUiTheme();
 		Layout();
 	}
@@ -734,7 +838,7 @@ void CloseTab(int i) {
 	g_hoverTab = -1;
 	if (g_docs.empty()) {
 		g_active = -1;
-		NewDoc();
+		GoHome();
 	} else {
 		const int next = g_active > i || g_active >= static_cast<int>(g_docs.size()) ? g_active - 1 : g_active;
 		g_active = -1;
@@ -766,6 +870,7 @@ void CheckDisk() {
 		}
 	}
 	g_checking = false;
+	ReadBranch();
 	InvalidateBars();
 }
 
@@ -884,13 +989,12 @@ void ShowFind(bool replace) {
 
 void HideFind() {
 	ShowWindow(g_find, SW_HIDE);
-	Doc *d = Cur();
 	for (auto &x : g_docs) {
 		Sci(x->sci, SCI_SETINDICATORCURRENT, 8);
 		Sci(x->sci, SCI_INDICATORCLEARRANGE, 0, Sci(x->sci, SCI_GETLENGTH));
 	}
 	Layout();
-	if (d) SetFocus(d->sci);
+	FocusEditor();
 }
 
 enum { FB_CASE = 1, FB_WORD, FB_REGEX, FB_PREV, FB_NEXT, FB_CLOSE, FB_REPLACE, FB_ALL };
@@ -908,15 +1012,15 @@ void LayoutFind() {
 		g_findButtons.push_back({{bx, y, bx + Dpi(width), y + row}, id, t, on});
 		bx += Dpi(width + 4);
 	};
-	add(FB_CASE, L"Aa", 30, y0, g_matchCase);
-	add(FB_WORD, L"ab|", 30, y0, g_wholeWord);
-	add(FB_REGEX, L".*", 30, y0, g_regex);
-	add(FB_PREV, L"↑", 28, y0);
-	add(FB_NEXT, L"↓", 28, y0);
-	add(FB_CLOSE, L"✕", 28, y0);
+	add(FB_CASE, L"\uEAB1", 30, y0, g_matchCase);
+	add(FB_WORD, L"\uEB7E", 30, y0, g_wholeWord);
+	add(FB_REGEX, L"\uEB38", 30, y0, g_regex);
+	add(FB_PREV, L"\uEAA1", 28, y0);
+	add(FB_NEXT, L"\uEA9A", 28, y0);
+	add(FB_CLOSE, L"\uEA76", 28, y0);
 	if (g_replaceMode) {
 		bx = x + w + Dpi(8);
-		add(FB_REPLACE, L"Substituir", 80, y1);
+		add(FB_REPLACE, L"Substituir", 96, y1);
 		add(FB_ALL, L"Todas", 60, y1);
 	}
 }
@@ -971,8 +1075,9 @@ LRESULT CALLBACK FindProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 				Fill(dc, b, t.input);
 			}
 			for (const Button &b : g_findButtons) {
-				Fill(dc, b.rc, b.on ? t.accent : t.hover);
-				Label(dc, b.text, b.rc, b.on ? t.bar : t.panelFg, DT_CENTER);
+				if (b.on || b.id >= FB_REPLACE) Fill(dc, b.rc, t.hover);
+				if (b.id >= FB_REPLACE) Label(dc, b.text, b.rc, t.panelFg, DT_CENTER);
+				else Glyph(dc, b.text, b.rc, b.on ? t[Hue::Blue] : t.muted);
 			}
 			std::wstring info;
 			if (g_badRegex) info = L"Expressão inválida";
@@ -1102,6 +1207,7 @@ int Score(const std::wstring &label, const std::wstring &query) {
 void FilterPalette() {
 	std::wstring q = WindowText(g_palEdit);
 	g_palShown.clear();
+	g_palTotal = static_cast<int>(g_palAll.size());
 	if (g_palMode == Pal::Goto) {
 		if (Doc *d = Cur()) {
 			const int max = static_cast<int>(Sci(d->sci, SCI_GETLINECOUNT));
@@ -1171,9 +1277,15 @@ void OpenPalette(Pal mode) {
 		for (const int n : {2, 3, 4, 8}) g_palAll.push_back({L"Espaços: " + std::to_wstring(n), L"", n});
 		for (const int n : {2, 4, 8}) g_palAll.push_back({L"Tabulação: " + std::to_wstring(n), L"", 100 + n});
 		break;
-	case Pal::Search: cue = L"Localizar em todos os arquivos da pasta"; break;
+	case Pal::Search: cue = L"Texto a procurar em todos os arquivos da pasta"; break;
+	case Pal::Recent:
+		cue = L"Nome do arquivo";
+		for (const auto &p : g_recent) g_palAll.push_back({FileName(p), DirName(p), 0, p, 0});
+		break;
 	case Pal::None: return;
 	}
+	static const wchar_t *titles[] = {L"", L"Arquivos", L"Comandos", L"Linguagens", L"Ir para linha", L"Codificação", L"Recuo", L"Localizar na pasta", L"Recentes"};
+	g_palTitle = titles[static_cast<int>(mode)];
 	SetWindowTextW(g_palEdit, L"");
 	SendMessageW(g_palEdit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(cue));
 	FilterPalette();
@@ -1190,7 +1302,7 @@ void ClosePalette() {
 	g_palAll.clear();
 	g_palAll.shrink_to_fit();
 	g_palShown.clear();
-	if (Doc *d = Cur()) SetFocus(d->sci);
+	FocusEditor();
 }
 
 void AcceptPalette() {
@@ -1202,6 +1314,7 @@ void AcceptPalette() {
 	Doc *d = Cur();
 	switch (mode) {
 	case Pal::Files:
+	case Pal::Recent:
 	case Pal::Search: OpenPath(item.path, item.line); break;
 	case Pal::Commands: RunCommand(item.value); break;
 	case Pal::Languages:
@@ -1257,24 +1370,38 @@ LRESULT CALLBACK PaletteProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 		const bool sel = (d.itemState & ODS_SELECTED) && p.value >= 0;
 		Fill(d.hDC, d.rcItem, sel ? t.hover : t.panel);
 		RECT r = d.rcItem;
-		r.left += Dpi(12);
+		if (sel) Label(d.hDC, L"❯", {r.left + Dpi(10), r.top, r.left + Dpi(26), r.bottom}, t[Hue::Mauve]);
+		r.left += Dpi(28);
+		const bool file = g_palMode == Pal::Files || g_palMode == Pal::Search || g_palMode == Pal::Recent;
+		if (p.value >= 0 && (file || g_palMode == Pal::Languages)) {
+			const Icon &icon = FileIcon(file ? FileName(p.path) : p.detail.substr(0, p.detail.find(L' ')));
+			Glyph(d.hDC, icon.glyph, {r.left, r.top, r.left + Dpi(18), r.bottom}, t[icon.hue]);
+			r.left += Dpi(26);
+		}
 		r.right -= Dpi(12);
 		const int dw = std::min<int>(TextWidth(d.hDC, p.detail), (r.right - r.left) / 2);
 		Label(d.hDC, p.detail, {r.right - dw, r.top, r.right, r.bottom}, t.muted, DT_RIGHT);
-		Label(d.hDC, p.label, {r.left, r.top, r.right - dw - Dpi(12), r.bottom}, p.value < 0 ? t.muted : t.panelFg);
+		Label(d.hDC, p.label, {r.left, r.top, r.right - dw - Dpi(12), r.bottom}, p.value < 0 ? t.muted : sel ? t[Hue::Blue] : t.panelFg);
 		return TRUE;
 	}
 	case WM_PAINT:
 		Buffered(h, [&](HDC dc, const RECT &r) {
-			Fill(dc, r, T().accent);
-			Fill(dc, {1, 1, r.right - 1, r.bottom - 1}, T().panel);
-			RECT e;
-			GetWindowRect(g_palEdit, &e);
-			MapWindowPoints(nullptr, h, reinterpret_cast<POINT *>(&e), 2);
-			InflateRect(&e, Dpi(6), Dpi(6));
-			Fill(dc, e, T().border);
-			InflateRect(&e, -1, -1);
-			Fill(dc, e, T().input);
+			const Theme &t = T();
+			Fill(dc, r, t.bg);
+			SelectObject(dc, GetStockObject(DC_PEN));
+			SelectObject(dc, GetStockObject(DC_BRUSH));
+			SetDCPenColor(dc, t[Hue::Blue]);
+			SetDCBrushColor(dc, t.panel);
+			RoundRect(dc, 0, Dpi(8), r.right, r.bottom, Dpi(10), Dpi(10));
+			// Título encaixado na borda
+			const std::wstring title = std::wstring(L" ") + g_palTitle + L" ";
+			const int tw = TextWidth(dc, title) + Dpi(6), tx = (r.right - tw) / 2;
+			Fill(dc, {tx, Dpi(8), tx + tw, Dpi(9) + 1}, t.panel);
+			LabelBold(dc, title, {tx, 0, tx + tw, Dpi(18)}, t[Hue::Mauve], DT_CENTER);
+			Label(dc, L"❯", {Dpi(16), Dpi(22), Dpi(34), Dpi(44)}, t[Hue::Mauve]);
+			const bool none = g_palShown.empty() || g_palShown[0].value < 0;
+			if (g_palTotal) Label(dc, std::to_wstring(none ? 0 : g_palShown.size()) + L"/" + std::to_wstring(g_palTotal), {r.right - Dpi(114), Dpi(22), r.right - Dpi(16), Dpi(44)}, t.muted, DT_RIGHT);
+			Fill(dc, {Dpi(1), Dpi(48), r.right - Dpi(1), Dpi(48) + 1}, t.border);
 		});
 		return 0;
 	}
@@ -1429,12 +1556,37 @@ void OpenLanguagesFile() {
 	OpenPath(p);
 }
 
+void PopupMainMenu() {
+	HMENU pop = CreatePopupMenu();
+	const int n = GetMenuItemCount(g_menu);
+	for (int i = 0; i < n; i++) AppendMenuW(pop, MF_POPUP, reinterpret_cast<UINT_PTR>(GetSubMenu(g_menu, i)), kMenus[i].title);
+	POINT p{g_menuBtn.right, g_menuBtn.bottom};
+	ClientToScreen(g_main, &p);
+	TrackPopupMenu(pop, TPM_RIGHTALIGN, p.x, p.y, 0, g_main, nullptr);
+	// Os submenus são da barra: solta antes de destruir
+	while (GetMenuItemCount(pop) > 0) RemoveMenu(pop, 0, MF_BYPOSITION);
+	DestroyMenu(pop);
+}
+
 void RunCommand(int id) {
 	Doc *d = Cur();
 	if (!d) return;
 	HWND s = d->sci;
+	if (g_home) {
+		// Na tela inicial não há arquivo a editar
+		if (id == IDM_NEW) return LeaveHome();
+		for (const int off : {IDM_SAVE, IDM_SAVEAS, IDM_CLOSE, IDM_GOTO, IDM_BRACE, IDM_LANGUAGE, IDM_ENCODING, IDM_INDENT, IDM_EOL, IDM_RUN, IDM_COMPLETE})
+			if (id == off) return;
+		if ((id >= IDM_FIND && id <= IDM_FINDPREV) || (id >= IDM_COMMENT && id <= IDM_TRIM)) return;
+	}
 	switch (id) {
 	case IDM_NEW: NewDoc(); break;
+	case IDM_RECENT: OpenPalette(Pal::Recent); break;
+	case IDM_MENUBAR:
+		g_menuBar = !g_menuBar;
+		SetMenu(g_main, g_menuBar ? g_menu : nullptr);
+		break;
+	case IDM_MENU: PopupMainMenu(); break;
 	case IDM_OPEN: PickFiles(); break;
 	case IDM_OPENFOLDER: PickFolder(); break;
 	case IDM_SAVE: Save(*d); break;
@@ -1521,7 +1673,6 @@ void RunCommand(int id) {
 	case IDM_FONT: PickFont(); break;
 	case IDM_FONTDEFAULT:
 		g_cfg.font = kDefaultFont;
-		EnsureFont();
 		for (auto &x : g_docs) ApplyStyle(*x, g_cfg);
 		break;
 	case IDM_SETTINGS: SaveSettings(); OpenPath(SettingsPath()); break;
@@ -1637,6 +1788,48 @@ void TreeMenu(POINT pt) {
 	if (id) TreeCommand(id, item);
 }
 
+void PaintTreeItem(const NMCUSTOMDRAW &cd) {
+	const Theme &t = T();
+	const HTREEITEM item = reinterpret_cast<HTREEITEM>(cd.dwItemSpec);
+	const auto *node = reinterpret_cast<TreeNode *>(cd.lItemlParam);
+	RECT text;
+	if (!node || IsRectEmpty(&cd.rc) || !TreeView_GetItemRect(g_tree, item, &text, TRUE)) return;
+	const Doc *d = Cur();
+	const bool open = d && !g_home && _wcsicmp(d->path.c_str(), node->path.c_str()) == 0;
+	const bool lit = open || (cd.uItemState & CDIS_SELECTED) || item == TreeView_GetDropHilight(g_tree);
+	Fill(cd.hdc, cd.rc, lit ? t.hover : t.panel);
+
+	// Guias: a do próprio item faz a curva no último irmão; as dos ancestrais só continuam se houver mais irmãos
+	const int step = Dpi(16), mid = (cd.rc.top + cd.rc.bottom) / 2;
+	int x = text.left - TreeIconW() - step / 2;
+	for (HTREEITEM i = item, up; (up = TreeView_GetParent(g_tree, i)) != nullptr; i = up, x -= step) {
+		const bool more = TreeView_GetNextSibling(g_tree, i) != nullptr;
+		if (more || i == item) Fill(cd.hdc, {x, cd.rc.top, x + 1, more ? cd.rc.bottom : mid}, t.border);
+		if (i == item && !more) Fill(cd.hdc, {x, mid, x + Dpi(6), mid + 1}, t.border);
+	}
+
+	RECT r{text.left - TreeIconW(), cd.rc.top, text.left - TreeIconW() + Dpi(16), cd.rc.bottom};
+	const bool expanded = node->dir && (TreeView_GetItemState(g_tree, item, TVIS_EXPANDED) & TVIS_EXPANDED);
+	if (node->dir) Glyph(cd.hdc, expanded ? L"\uEAB4" : L"\uEAB6", r, t.muted);
+	OffsetRect(&r, Dpi(18), 0);
+	const Icon icon = node->dir ? Icon{expanded ? L"\U000F0770" : L"\U000F024B", Hue::Blue} : FileIcon(FileName(node->path));
+	Glyph(cd.hdc, icon.glyph, r, t[icon.hue]);
+	const RECT name{text.left + Dpi(2), cd.rc.top, cd.rc.right - Dpi(6), cd.rc.bottom};
+	if (open) LabelBold(cd.hdc, FileName(node->path), name, t[Hue::Blue]);
+	else Label(cd.hdc, FileName(node->path), name, node->dir && t.dark ? t[Hue::Blue] : t.panelFg);
+}
+
+// O campo de renomear é filho da árvore e pede as cores a ela
+LRESULT CALLBACK TreeProc(HWND h, UINT msg, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
+	if (msg == WM_CTLCOLOREDIT) {
+		SetTextColor(reinterpret_cast<HDC>(w), T().panelFg);
+		SetBkColor(reinterpret_cast<HDC>(w), T().input);
+		return reinterpret_cast<LRESULT>(g_brInput);
+	}
+	if (msg == WM_NCDESTROY) RemoveWindowSubclass(h, TreeProc, 1);
+	return DefSubclassProc(h, msg, w, l);
+}
+
 LRESULT TreeNotify(NMHDR *n) {
 	switch (n->code) {
 	case TVN_ITEMEXPANDINGW: {
@@ -1699,9 +1892,8 @@ LRESULT TreeNotify(NMHDR *n) {
 		auto *cd = reinterpret_cast<NMTVCUSTOMDRAW *>(n);
 		if (cd->nmcd.dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
 		if (cd->nmcd.dwDrawStage == CDDS_ITEMPREPAINT) {
-			const auto *node = reinterpret_cast<TreeNode *>(cd->nmcd.lItemlParam);
-			cd->clrText = node && node->dir ? T().panelFg : T().dark ? T().muted : T().panelFg;
-			if (cd->nmcd.uItemState & (CDIS_SELECTED | CDIS_HOT)) cd->clrText = T().panelFg;
+			PaintTreeItem(cd->nmcd);
+			return CDRF_SKIPDEFAULT;
 		}
 		return CDRF_DODEFAULT;
 	}
@@ -1720,16 +1912,124 @@ void Layout() {
 	ShowWindow(g_tree, g_sidebar && !g_folder.empty() ? SW_SHOW : SW_HIDE);
 	if (find) MoveWindow(g_find, side, bottom - find, r.right - side, find, TRUE);
 	if (Doc *d = Cur()) MoveWindow(d->sci, side, top, std::max(0L, r.right - side), std::max(0, bottom - find - top), TRUE);
+	if (g_home) MoveWindow(g_dash, side, top, std::max(0L, r.right - side), std::max(0, bottom - top), TRUE);
+	ShowWindow(g_dash, g_home ? SW_SHOWNA : SW_HIDE);
 	if (g_palMode != Pal::None) {
-		const int w = std::min<int>(Dpi(640), r.right - Dpi(40)), edit = Dpi(40);
-		const int rows = std::clamp<int>(static_cast<int>(g_palShown.size()), 1, 12);
-		SetWindowPos(g_pal, HWND_TOP, (r.right - w) / 2, Dpi(6), w, edit + rows * Dpi(26) + Dpi(6), SWP_NOACTIVATE);
-		MoveWindow(g_palEdit, Dpi(14), Dpi(13), w - Dpi(28), Dpi(18), TRUE);
-		MoveWindow(g_palList, 2, edit, w - 4, rows * Dpi(26), TRUE);
+		// Janela flutuante sobre a área do código, como a do seletor do LazyVim
+		const int area = r.right - side, w = std::min<int>(Dpi(720), area - Dpi(24)), edit = Dpi(54), y = top + (bottom - top) / 9;
+		const int fit = std::max(1, (bottom - y - edit - Dpi(12)) / Dpi(26));
+		const int rows = std::clamp<int>(static_cast<int>(g_palShown.size()), 1, std::min(fit, 14));
+		SetWindowPos(g_pal, HWND_TOP, side + (area - w) / 2, y, w, edit + rows * Dpi(26) + Dpi(8), SWP_NOACTIVATE);
+		MoveWindow(g_palEdit, Dpi(36), Dpi(24), w - Dpi(150), Dpi(20), TRUE);
+		MoveWindow(g_palList, Dpi(4), edit, w - Dpi(8), rows * Dpi(26), TRUE);
 		InvalidateRect(g_pal, nullptr, FALSE);
 	}
 	MeasureTabs(false);
 	InvalidateRect(g_main, nullptr, FALSE);
+}
+
+void PaintStatus(HDC dc, const RECT &r) {
+	const Theme &t = T();
+	const int top = r.bottom - StatusH();
+	const auto row = [&](int a, int b) { return RECT{a, top, b, r.bottom}; };
+	Fill(dc, row(0, r.right), t.panel);
+	g_status.clear();
+	const Doc *d = Cur();
+	if (!d) return;
+	HWND s = d->sci;
+	const Sci_Position a = Sci(s, SCI_GETSELECTIONSTART), b = Sci(s, SCI_GETSELECTIONEND), pos = Sci(s, SCI_GETCURRENTPOS);
+	const LRESULT cursors = Sci(s, SCI_GETSELECTIONS);
+
+	// O bloco de modo descreve o estado real do editor
+	const auto [mode, color] = g_home          ? std::pair(L"INÍCIO", t[Hue::Blue])
+							   : d->binary     ? std::pair(L"LEITURA", t[Hue::Red])
+							   : cursors > 1   ? std::pair(L"MÚLTIPLO", t[Hue::Peach])
+							   : a != b        ? std::pair(L"VISUAL", t[Hue::Mauve])
+											   : std::pair(L"INSERIR", t[Hue::Green]);
+	HGDIOBJ old = SelectObject(dc, g_sep);
+	const int sepW = TextWidth(dc, L"\uE0B0");
+	SelectObject(dc, old);
+	const auto divider = [&](const wchar_t *g, int x, COLORREF fg, COLORREF bg) {
+		Fill(dc, row(x, x + sepW), bg);
+		Glyph(dc, g, row(x, x + sepW), fg, g_sep);
+	};
+
+	// Esquerda: modo, ramo, arquivo
+	int x = TextWidth(dc, mode) + Dpi(42);
+	Fill(dc, row(0, x), color);
+	Glyph(dc, L"\uF17C", row(Dpi(8), Dpi(26)), t.onHue);
+	LabelBold(dc, mode, row(Dpi(32), x), t.onHue);
+	divider(L"\uE0B0", x, color, g_branch.empty() ? t.panel : t.hover);
+	x += sepW;
+	if (!g_branch.empty()) {
+		const int w = std::min(TextWidth(dc, g_branch), Dpi(160)) + Dpi(40);
+		Fill(dc, row(x, x + w), t.hover);
+		Glyph(dc, L"\uF418", row(x + Dpi(6), x + Dpi(24)), color);
+		Label(dc, g_branch, row(x + Dpi(28), x + w - Dpi(8)), color);
+		x += w;
+		divider(L"\uE0B0", x, t.hover, t.panel);
+		x += sepW;
+	}
+	const int left = x + Dpi(8);
+
+	// Direita: relógio, posição e dados do arquivo; o que não cabe some
+	SYSTEMTIME now;
+	GetLocalTime(&now);
+	wchar_t clock[8];
+	swprintf_s(clock, L"%02d:%02d", now.wHour, now.wMinute);
+	x = r.right - TextWidth(dc, clock) - Dpi(38);
+	Fill(dc, row(x, r.right), color);
+	Glyph(dc, L"\uF017", row(x + Dpi(6), x + Dpi(24)), t.onHue);
+	LabelBold(dc, clock, row(x + Dpi(28), r.right), t.onHue);
+	x -= sepW;
+	if (g_home) {
+		divider(L"\uE0B2", x, color, t.panel);
+		return;
+	}
+	divider(L"\uE0B2", x, color, t.hover);
+
+	const Sci_Position line = Sci(s, SCI_LINEFROMPOSITION, pos) + 1, lines = Sci(s, SCI_GETLINECOUNT);
+	std::wstring where = line == 1 ? L"Topo" : line == lines ? L"Fim" : std::to_wstring(line * 100 / lines) + L"%";
+	where += L"  " + std::to_wstring(line) + L":" + std::to_wstring(Sci(s, SCI_GETCOLUMN, pos) + 1);
+	if (cursors > 1) where = std::to_wstring(cursors) + L" cursores  " + where;
+	else if (a != b) where = std::to_wstring(Sci(s, SCI_COUNTCHARACTERS, a, b)) + L" sel.  " + where;
+	int w = TextWidth(dc, where) + Dpi(20);
+	Fill(dc, row(x - w, x), t.hover);
+	Label(dc, where, row(x - w, x), color, DT_CENTER);
+	g_status.push_back({row(x - w, x), IDM_GOTO, L"", false});
+	x -= w + sepW;
+	divider(L"\uE0B2", x, t.hover, t.panel);
+
+	const LRESULT eol = Sci(s, SCI_GETEOLMODE);
+	const Language &lang = Languages()[d->lang];
+	const Icon &icon = FileIcon(d->path.empty() ? (lang.exts.empty() ? L"" : L"." + Widen(lang.exts[0])) : FileName(d->path));
+	const struct { std::wstring text; int id; const wchar_t *glyph; COLORREF fg; } items[] = {
+		{lang.name, IDM_LANGUAGE, icon.glyph, t[icon.hue]},
+		{L"", IDM_THEME, t.dark ? L"\uF186" : L"\uF185", t[Hue::Yellow]},
+		{(Sci(s, SCI_GETUSETABS) ? L"Tab " : L"Espaços ") + std::to_wstring(Sci(s, SCI_GETTABWIDTH)), IDM_INDENT, nullptr, 0},
+		{EncName(d->enc), IDM_ENCODING, nullptr, 0},
+		{eol == SC_EOL_CRLF ? L"CRLF" : eol == SC_EOL_LF ? L"LF" : L"CR", IDM_EOL, nullptr, 0},
+	};
+	x -= Dpi(4);
+	for (const auto &i : items) {
+		w = (i.text.empty() ? 0 : TextWidth(dc, i.text)) + Dpi(i.glyph ? (i.text.empty() ? 30 : 38) : 18);
+		if (x - w < left + Dpi(140)) break;
+		const RECT box = row(x - w, x);
+		if (i.glyph) Glyph(dc, i.glyph, row(box.left + Dpi(6), box.left + Dpi(24)), i.fg);
+		Label(dc, i.text, row(box.left + Dpi(i.glyph ? 28 : 9), x), t.muted);
+		g_status.push_back({box, i.id, L"", false});
+		x -= w;
+	}
+
+	// Caminho relativo à pasta, com o nome do arquivo em destaque
+	std::wstring dir = d->path.empty() ? L"" : DirName(d->path) + L"\\";
+	if (!g_folder.empty() && _wcsnicmp(dir.c_str(), (g_folder + L"\\").c_str(), g_folder.size() + 1) == 0) dir = dir.substr(g_folder.size() + 1);
+	const std::wstring name = d->title + (d->dirty ? L" ●" : L"");
+	const int end = x - Dpi(8), nameW = std::min(TextWidth(dc, name) + Dpi(4), std::max(0, end - left));
+	int dirW = dir.empty() ? 0 : TextWidth(dc, dir) + 1;
+	if (left + dirW + nameW > end) dirW = end - left - nameW < Dpi(60) ? 0 : end - left - nameW;
+	if (dirW) Label(dc, dir, row(left, left + dirW), t.muted, DT_PATH_ELLIPSIS);
+	LabelBold(dc, name, row(left + dirW, left + dirW + nameW), d->dirty ? t[Hue::Peach] : t.panelFg);
 }
 
 void PaintMain(HDC dc, const RECT &r) {
@@ -1742,73 +2042,196 @@ void PaintMain(HDC dc, const RECT &r) {
 	for (size_t i = 0; i < g_tabRects.size() && i < g_docs.size(); i++) {
 		const RECT &tr = g_tabRects[i];
 		if (tr.right < side || tr.left > r.right) continue;
+		const Doc &d = *g_docs[i];
 		const bool active = static_cast<int>(i) == g_active, hover = static_cast<int>(i) == g_hoverTab;
 		Fill(dc, tr, active ? t.tabActive : hover ? t.hover : t.bar);
-		if (active) Fill(dc, {tr.left, 0, tr.right, Dpi(2)}, t.accent);
-		Fill(dc, {tr.right - 1, tr.top, tr.right, tr.bottom}, t.border);
-		Label(dc, g_docs[i]->title, {tr.left + Dpi(14), tr.top, tr.right - Dpi(28), tr.bottom}, active ? t.panelFg : t.muted);
+		if (active) Fill(dc, {tr.left, tr.top + Dpi(5), tr.left + Dpi(3), tr.bottom - Dpi(5)}, t[Hue::Blue]);
+		const Icon &icon = FileIcon(d.title);
+		Glyph(dc, icon.glyph, {tr.left + Dpi(12), tr.top, tr.left + Dpi(30), tr.bottom}, active || hover ? t[icon.hue] : t.muted);
+		const RECT name{tr.left + Dpi(36), tr.top, tr.right - Dpi(26), tr.bottom};
+		if (active) LabelBold(dc, d.title, name, t.panelFg);
+		else Label(dc, d.title, name, t.muted);
 		const RECT x{tr.right - Dpi(26), tr.top, tr.right - Dpi(6), tr.bottom};
-		if (hover && g_hoverClose) {
-			RECT b = x;
-			InflateRect(&b, 0, -Dpi(8));
-			Fill(dc, b, t.border);
-		}
-		if (g_docs[i]->dirty && !(hover && g_hoverClose)) Label(dc, L"●", x, t.accent, DT_CENTER);
-		else if (active || hover) Label(dc, L"✕", x, t.muted, DT_CENTER);
+		if (d.dirty && !(hover && g_hoverClose)) Label(dc, L"●", x, t[Hue::Green], DT_CENTER);
+		else if (active || hover) Glyph(dc, L"\uEA76", x, hover && g_hoverClose ? t[Hue::Red] : t.muted);
 	}
+	Fill(dc, g_menuBtn, t.bar);
+	Glyph(dc, L"\U000F035C", g_menuBtn, t.muted);
 
 	// Explorador
-	if (g_sidebar) {
+	if (side) {
 		Fill(dc, {0, 0, side, bottom}, t.panel);
 		Fill(dc, {side - 1, 0, side, bottom}, t.border);
-		RECT h{Dpi(14), 0, side - Dpi(8), TabH()};
+		RECT h{Dpi(34), 0, side - Dpi(8), TabH()};
 		if (!g_folder.empty()) {
-			Label(dc, FileName(g_folder).empty() ? g_folder : FileName(g_folder), h, t.panelFg);
+			Glyph(dc, L"\U000F10B5", {Dpi(10), 0, Dpi(28), TabH()}, t[Hue::Mauve]);
+			LabelBold(dc, FileName(g_folder).empty() ? g_folder : FileName(g_folder), h, t[Hue::Mauve]);
 		} else {
-			Label(dc, L"Explorador", h, t.muted);
-			h.top = Dpi(44);
-			h.bottom = Dpi(74);
-			h.right = side - Dpi(14);
+			h.left = Dpi(14);
+			LabelBold(dc, L"Explorador", h, t[Hue::Mauve]);
+			h = {Dpi(14), Dpi(44), side - Dpi(14), Dpi(74)};
 			Fill(dc, h, t.hover);
 			Label(dc, L"Abrir pasta", h, t.panelFg, DT_CENTER);
 		}
 	}
+	PaintStatus(dc, r);
+}
 
-	// Barra de status
-	Fill(dc, {0, bottom, r.right, r.bottom}, t.bar);
-	Fill(dc, {0, bottom, r.right, bottom + 1}, t.border);
-	g_status.clear();
-	const Doc *d = Cur();
-	if (!d) return;
-	HWND s = d->sci;
-	const Sci_Position pos = Sci(s, SCI_GETCURRENTPOS), sel = Sci(s, SCI_GETSELECTIONEND) - Sci(s, SCI_GETSELECTIONSTART);
-	std::wstring where = L"Ln " + std::to_wstring(Sci(s, SCI_LINEFROMPOSITION, pos) + 1) + L", Col " + std::to_wstring(Sci(s, SCI_GETCOLUMN, pos) + 1);
-	const LRESULT cursors = Sci(s, SCI_GETSELECTIONS);
-	if (cursors > 1) where += L" (" + std::to_wstring(cursors) + L" cursores)";
-	else if (sel) where += L" (" + std::to_wstring(Sci(s, SCI_COUNTCHARACTERS, Sci(s, SCI_GETSELECTIONSTART), Sci(s, SCI_GETSELECTIONEND))) + L" selecionados)";
-	const LRESULT eol = Sci(s, SCI_GETEOLMODE);
-	const std::pair<std::wstring, int> right[] = {
-		{t.dark ? L"Escuro" : L"Claro", IDM_THEME},
-		{Languages()[d->lang].name, IDM_LANGUAGE},
-		{eol == SC_EOL_CRLF ? L"CRLF" : eol == SC_EOL_LF ? L"LF" : L"CR", IDM_EOL},
-		{EncName(d->enc), IDM_ENCODING},
-		{(Sci(s, SCI_GETUSETABS) ? L"Tab: " : L"Espaços: ") + std::to_wstring(Sci(s, SCI_GETTABWIDTH)), IDM_INDENT},
-		{where, IDM_GOTO},
+// ------------------------------------------------------------------ tela inicial
+
+struct DashItem { const wchar_t *glyph, *label; wchar_t key; int id; };
+const DashItem kDash[] = {
+	{L"\uF002", L"Localizar arquivo", L'f', IDM_QUICKOPEN},
+	{L"\uEA7F", L"Novo arquivo", L'n', IDM_NEW},
+	{L"\uF15C", L"Abrir arquivo", L'o', IDM_OPEN},
+	{L"\U000F0770", L"Abrir pasta", L'p', IDM_OPENFOLDER},
+	{L"\U000F120D", L"Localizar texto", L'g', IDM_FINDFILES},
+	{L"\uF1DA", L"Arquivos recentes", L'r', IDM_RECENT},
+	{L"\uF120", L"Comandos", L'x', IDM_PALETTE},
+	{L"\uF013", L"Configurações", L'c', IDM_SETTINGS},
+	{L"\uF186", L"Alternar tema", L't', IDM_THEME},
+	{L"\U000F0206", L"Sair", L'q', IDM_EXIT},
+};
+
+const std::vector<std::wstring> &Logo() {
+	static const wchar_t *font[][6] = {
+		{L"██████╗ ", L"██╔══██╗", L"██║  ██║", L"██║  ██║", L"██████╔╝", L"╚═════╝ "},              // D
+		{L"███████╗", L"██╔════╝", L"█████╗  ", L"██╔══╝  ", L"███████╗", L"╚══════╝"},              // E
+		{L" █████╗ ", L"██╔══██╗", L"███████║", L"██╔══██║", L"██║  ██║", L"╚═╝  ╚═╝"},              // A
+		{L"██████╗ ", L"██╔══██╗", L"██████╔╝", L"██╔═══╝ ", L"██║     ", L"╚═╝     "},              // P
+		{L"███╗   ██╗", L"████╗  ██║", L"██╔██╗ ██║", L"██║╚██╗██║", L"██║ ╚████║", L"╚═╝  ╚═══╝"},  // N
+		{L" ██████╗ ", L"██╔════╝ ", L"██║  ███╗", L"██║   ██║", L"╚██████╔╝", L" ╚═════╝ "},        // G
+		{L"██╗   ██╗", L"██║   ██║", L"██║   ██║", L"██║   ██║", L"╚██████╔╝", L" ╚═════╝ "},        // U
+		{L"██╗", L"██║", L"██║", L"██║", L"██║", L"╚═╝"},                                            // I
 	};
-	int x = r.right - Dpi(8);
-	for (const auto &[text, id] : right) {
-		const int w = TextWidth(dc, text) + Dpi(18);
-		const RECT b{x - w, bottom + 1, x, r.bottom};
-		Label(dc, text, b, t.panelFg, DT_CENTER);
-		g_status.push_back({b, id, L"", false});
-		x -= w;
+	static const std::vector<std::wstring> rows = [] {
+		std::vector<std::wstring> out(6);
+		for (const int c : {0, 1, 2, 0, -1, 3, 1, 4, 5, 6, 7, 4})
+			for (int i = 0; i < 6; i++) out[i] += c < 0 ? L"    " : font[c][i];
+		return out;
+	}();
+	return rows;
+}
+
+int DashRowH() { return Dpi(32); }
+RECT DashRow(const RECT &r, int i) {
+	const int n = static_cast<int>(ARRAYSIZE(kDash)), w = std::min<int>(Dpi(460), r.right - Dpi(32));
+	const int block = Dpi(130) + n * DashRowH() + Dpi(44);
+	// Sem altura para tudo, o logotipo cede o lugar à lista
+	const int top = r.bottom >= block ? (r.bottom - block) / 2 + Dpi(130) : std::max(0L, (r.bottom - n * DashRowH()) / 2);
+	return {(r.right - w) / 2, top + i * DashRowH(), (r.right + w) / 2, top + (i + 1) * DashRowH()};
+}
+
+void PaintDash(HDC dc, const RECT &r) {
+	static const double ready = [] {
+		FILETIME born, x, now;
+		GetProcessTimes(GetCurrentProcess(), &born, &x, &x, &x);
+		GetSystemTimePreciseAsFileTime(&now);
+		const auto n = [](const FILETIME &f) { return static_cast<int64_t>((static_cast<uint64_t>(f.dwHighDateTime) << 32) | f.dwLowDateTime); };
+		return static_cast<double>(n(now) - n(born)) / 10000.0;
+	}();
+	const Theme &t = T();
+	Fill(dc, r, t.bg);
+	const int n = static_cast<int>(ARRAYSIZE(kDash)), list = DashRow(r, 0).top;
+	if (list >= Dpi(130)) {
+		// O maior tamanho que cabe; cada linha encosta na seguinte para as caixas se fecharem
+		const auto &logo = Logo();
+		const int room = std::min<int>(r.right - Dpi(32), Dpi(860));
+		for (int px = Dpi(15); px >= Dpi(6); px--) {
+			HFONT f = CreateFontW(-px, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, Widen(kDefaultFont).c_str());
+			HGDIOBJ old = SelectObject(dc, f);
+			TEXTMETRICW m;
+			GetTextMetricsW(dc, &m);
+			const int w = TextWidth(dc, logo[0]), h = m.tmHeight * 6;
+			const bool fits = w <= room && h <= Dpi(116);
+			if (fits) {
+				// Letras e sombra em cores separadas, para as letras se destacarem
+				SetBkMode(dc, TRANSPARENT);
+				for (const bool shade : {true, false}) {
+					SetTextColor(dc, shade ? t.guide : t[Hue::Blue]);
+					for (int i = 0; i < 6; i++) {
+						std::wstring line = logo[i];
+						for (wchar_t &c : line)
+							if ((c == L'█') == shade) c = L' ';
+						TextOutW(dc, (r.right - w) / 2, list - Dpi(26) - h + i * m.tmHeight, line.c_str(), static_cast<int>(line.size()));
+					}
+				}
+			}
+			SelectObject(dc, old);
+			DeleteObject(f);
+			if (fits) break;
+		}
 	}
-	const std::wstring left = d->binary ? L"Arquivo binário: somente leitura" : d->path;
-	Label(dc, left, {Dpi(12), bottom + 1, std::max<LONG>(x - Dpi(12), Dpi(12)), r.bottom}, t.muted, DT_PATH_ELLIPSIS);
+	for (int i = 0; i < n; i++) {
+		RECT b = DashRow(r, i);
+		const bool sel = i == g_dashSel;
+		if (sel) Fill(dc, b, t.hover);
+		Glyph(dc, kDash[i].glyph, {b.left + Dpi(10), b.top, b.left + Dpi(30), b.bottom}, t[Hue::Blue]);
+		Label(dc, kDash[i].label, {b.left + Dpi(42), b.top, b.right - Dpi(40), b.bottom}, sel ? t[Hue::Blue] : t.panelFg);
+		LabelBold(dc, std::wstring(1, kDash[i].key), {b.right - Dpi(34), b.top, b.right - Dpi(14), b.bottom}, t[Hue::Peach], DT_RIGHT);
+	}
+	const int foot = DashRow(r, n).top + Dpi(12);
+	if (foot + Dpi(24) <= r.bottom) {
+		const std::wstring s = L"Pronto em " + std::to_wstring(static_cast<int>(ready + 0.5)) + L" ms, com " + std::to_wstring(Languages().size()) + L" linguagens";
+		const int w = TextWidth(dc, s), x = (r.right - w) / 2;
+		Glyph(dc, L"\uF0E7", {x - Dpi(24), foot, x - Dpi(6), foot + Dpi(24)}, t[Hue::Yellow]);
+		Label(dc, s, {x, foot, x + w + 2, foot + Dpi(24)}, t.muted);
+	}
+}
+
+LRESULT CALLBACK DashProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
+	constexpr int n = static_cast<int>(ARRAYSIZE(kDash));
+	const auto select = [&](int i) {
+		if (i == g_dashSel) return;
+		g_dashSel = i;
+		InvalidateRect(h, nullptr, FALSE);
+	};
+	const auto hit = [&] {
+		RECT r;
+		GetClientRect(h, &r);
+		for (int i = 0; i < n; i++) {
+			const RECT b = DashRow(r, i);
+			if (PtInRect(&b, {GET_X_LPARAM(l), GET_Y_LPARAM(l)})) return i;
+		}
+		return -1;
+	};
+	// Adiado: o comando pode esconder esta janela
+	const auto run = [&](int i) { PostMessageW(g_main, WM_COMMAND, kDash[i].id, 0); };
+	switch (msg) {
+	case WM_ERASEBKGND: return 1;
+	case WM_PAINT: Buffered(h, PaintDash); return 0;
+	case WM_SIZE: InvalidateRect(h, nullptr, FALSE); return 0;
+	case WM_MOUSEMOVE:
+		if (const int i = hit(); i >= 0) select(i);
+		return 0;
+	case WM_LBUTTONDOWN: SetFocus(h); return 0;
+	case WM_LBUTTONUP:
+		if (const int i = hit(); i >= 0) run(i);
+		return 0;
+	case WM_KEYDOWN:
+		if (w == VK_DOWN) select((g_dashSel + 1) % n);
+		if (w == VK_UP) select((g_dashSel + n - 1) % n);
+		if (w == VK_RETURN) run(g_dashSel);
+		return 0;
+	case WM_CHAR:
+		if (w == L'j') select((g_dashSel + 1) % n);
+		if (w == L'k') select((g_dashSel + n - 1) % n);
+		for (int i = 0; i < n; i++)
+			if (static_cast<wchar_t>(w) == kDash[i].key) run(i);
+		return 0;
+	}
+	return DefWindowProcW(h, msg, w, l);
+}
+
+// Um despertar por minuto, junto com a virada do relógio
+void StartClock() {
+	SYSTEMTIME now;
+	GetLocalTime(&now);
+	SetTimer(g_main, kTimerClock, (60 - now.wSecond) * 1000 + 50, nullptr);
 }
 
 int TabAt(POINT p, bool *close) {
-	if (p.y >= TabH() || p.x < SideW()) return -1;
+	if (p.y >= TabH() || p.x < SideW() || p.x >= g_menuBtn.left) return -1;
 	for (size_t i = 0; i < g_tabRects.size(); i++) {
 		if (!PtInRect(&g_tabRects[i], p)) continue;
 		if (close) *close = p.x >= g_tabRects[i].right - Dpi(28);
@@ -1820,7 +2243,7 @@ int TabAt(POINT p, bool *close) {
 bool OnSplitter(int x, int y) {
 	RECT r;
 	GetClientRect(g_main, &r);
-	return g_sidebar && abs(x - SideW()) <= Dpi(4) && y < r.bottom - StatusH();
+	return SideW() && abs(x - SideW()) <= Dpi(4) && y < r.bottom - StatusH();
 }
 
 void OnNotify(NMHDR *n) {
@@ -1857,6 +2280,7 @@ void OnNotify(NMHDR *n) {
 		case SCN_SAVEPOINTLEFT:
 		case SCN_SAVEPOINTREACHED:
 			d.dirty = n->code == SCN_SAVEPOINTLEFT;
+			if (d.dirty) LeaveHome();  // colaram algo na tela inicial
 			UpdateTitle();
 			InvalidateBars();
 			break;
@@ -1910,20 +2334,30 @@ LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 		return r;
 	}
 	case WM_INITMENUPOPUP:
-		CheckMenuItem(GetMenu(h), IDM_WRAP, g_cfg.wrap ? MF_CHECKED : MF_UNCHECKED);
-		CheckMenuItem(GetMenu(h), IDM_WHITESPACE, g_cfg.whitespace ? MF_CHECKED : MF_UNCHECKED);
-		CheckMenuItem(GetMenu(h), IDM_SIDEBAR, g_sidebar ? MF_CHECKED : MF_UNCHECKED);
+		CheckMenuItem(g_menu, IDM_WRAP, g_cfg.wrap ? MF_CHECKED : MF_UNCHECKED);
+		CheckMenuItem(g_menu, IDM_WHITESPACE, g_cfg.whitespace ? MF_CHECKED : MF_UNCHECKED);
+		CheckMenuItem(g_menu, IDM_SIDEBAR, g_sidebar ? MF_CHECKED : MF_UNCHECKED);
+		CheckMenuItem(g_menu, IDM_MENUBAR, g_menuBar ? MF_CHECKED : MF_UNCHECKED);
 		return 0;
 	case WM_ACTIVATE:
 		if (LOWORD(w) != WA_INACTIVE && !HIWORD(w)) {
-			if (Doc *d = Cur(); d && g_palMode == Pal::None) SetFocus(d->sci);
+			if (g_palMode == Pal::None) FocusEditor();
 			PostMessageW(h, WM_APP + 2, 0, 0);
 		}
 		return 0;
 	case WM_APP + 2: CheckDisk(); return 0;
 	case WM_SETFOCUS:
-		if (Doc *d = Cur()) SetFocus(d->sci);
+		FocusEditor();
 		return 0;
+	case WM_SYSCOMMAND:
+		// Alt (ou Alt+letra) com a barra escondida: mostra enquanto o menu estiver em uso
+		if ((w & 0xFFF0) == SC_KEYMENU && l != L' ' && !GetMenu(h)) {
+			SetMenu(h, g_menu);
+			const LRESULT r = DefWindowProcW(h, msg, w, l);
+			if (!g_menuBar) SetMenu(h, nullptr);
+			return r;
+		}
+		break;
 	case WM_COMMAND:
 		if (LOWORD(w) == IDC_TREE && HIWORD(w) == 0) {
 			if (const TreeNode *n = NodeOf(reinterpret_cast<HTREEITEM>(l))) {
@@ -1975,7 +2409,11 @@ LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 			close ? CloseTab(tab) : Activate(tab);
 			return 0;
 		}
-		if (g_sidebar && g_folder.empty() && p.x < SideW() && p.y > Dpi(44) && p.y < Dpi(74)) {
+		if (PtInRect(&g_menuBtn, p)) {
+			PopupMainMenu();
+			return 0;
+		}
+		if (g_folder.empty() && p.x < SideW() && p.y > Dpi(44) && p.y < Dpi(74)) {
 			PickFolder();
 			return 0;
 		}
@@ -1988,7 +2426,7 @@ LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 		return 0;
 	}
 	case WM_LBUTTONDBLCLK:
-		if (GET_Y_LPARAM(l) < TabH() && GET_X_LPARAM(l) > SideW() && TabAt({GET_X_LPARAM(l), GET_Y_LPARAM(l)}, nullptr) < 0) NewDoc();
+		if (GET_Y_LPARAM(l) < TabH() && GET_X_LPARAM(l) > SideW() && TabAt({GET_X_LPARAM(l), GET_Y_LPARAM(l)}, nullptr) < 0) RunCommand(IDM_NEW);
 		return 0;
 	case WM_MBUTTONUP: CloseTab(TabAt({GET_X_LPARAM(l), GET_Y_LPARAM(l)}, nullptr)); return 0;
 	case WM_LBUTTONUP:
@@ -2044,6 +2482,10 @@ LRESULT CALLBACK MainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 	case WM_DROPFILES: OnDrop(reinterpret_cast<HDROP>(w)); return 0;
 	case WM_TIMER:
 		KillTimer(h, w);
+		if (w == kTimerClock) {
+			StartClock();
+			InvalidateBars();
+		}
 		if (w == kTimerMatches && FindH()) RefreshMatches();
 		if (w == kTimerSearch && g_palMode == Pal::Search) {
 			g_palAll.clear();
@@ -2154,13 +2596,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
 	Register(kClass, MainProc, CS_DBLCLKS);
 	Register(L"DpcFind", FindProc, 0);
 	Register(L"DpcPalette", PaletteProc, 0);
+	Register(L"DpcDash", DashProc, 0);
 
 	// Se o monitor da última sessão sumiu, deixa o Windows escolher o lugar
 	const RECT saved{session.x, session.y, session.x + session.w, session.y + session.h};
 	const bool placed = session.x != CW_USEDEFAULT && MonitorFromRect(&saved, MONITOR_DEFAULTTONULL);
 	g_main = CreateWindowExW(WS_EX_ACCEPTFILES, kClass, kApp, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, placed ? session.x : CW_USEDEFAULT,
-							 placed ? session.y : 0, session.w, session.h, nullptr, BuildMenu(), inst, nullptr);
+							 placed ? session.y : 0, session.w, session.h, nullptr, nullptr, inst, nullptr);
 	if (!g_main) return 1;
+	g_menu = BuildMenu();
+	if (g_menuBar) SetMenu(g_main, g_menu);
 
 	const auto child = [&](const wchar_t *cls, HWND parent, int id, DWORD style) {
 		return CreateWindowExW(0, cls, L"", WS_CHILD | WS_CLIPSIBLINGS | style, 0, 0, 0, 0, parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), inst, nullptr);
@@ -2170,11 +2615,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
 	g_replEdit = child(L"EDIT", g_find, IDC_REPLACE, ES_AUTOHSCROLL);
 	SendMessageW(g_findEdit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Localizar"));
 	SendMessageW(g_replEdit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Substituir por"));
+	g_dash = child(L"DpcDash", g_main, 0, 0);
 	g_pal = child(L"DpcPalette", g_main, 0, WS_CLIPCHILDREN);
 	g_palEdit = child(L"EDIT", g_pal, IDC_PALEDIT, WS_VISIBLE | ES_AUTOHSCROLL);
 	g_palList = child(L"LISTBOX", g_pal, IDC_PALLIST, WS_VISIBLE | WS_VSCROLL | LBS_OWNERDRAWFIXED | LBS_NODATA | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT);
 	for (HWND e : {g_findEdit, g_replEdit, g_palEdit}) SetWindowSubclass(e, EditProc, 1, 0);
-	g_tree = child(WC_TREEVIEWW, g_main, IDC_TREE, TVS_HASBUTTONS | TVS_SHOWSELALWAYS | TVS_EDITLABELS | TVS_FULLROWSELECT | TVS_TRACKSELECT | TVS_NOHSCROLL);
+	g_tree = child(WC_TREEVIEWW, g_main, IDC_TREE, TVS_SHOWSELALWAYS | TVS_EDITLABELS | TVS_FULLROWSELECT | TVS_TRACKSELECT | TVS_NOHSCROLL);
+	SetWindowSubclass(g_tree, TreeProc, 1, 0);
 	TreeView_SetExtendedStyle(g_tree, TVS_EX_DOUBLEBUFFER, TVS_EX_DOUBLEBUFFER);
 
 	MakeFonts();
@@ -2202,14 +2649,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
 			ApplyLanguage(*d, g_cfg);
 		}
 	}
-	if (g_docs.empty()) NewDoc();
+	if (g_docs.empty()) GoHome();
 	ApplyUiTheme();
 	Layout();
 	MeasureTabs(true);
 	UpdateTitle();
 	ShowWindow(g_main, session.maximized && show == SW_SHOWDEFAULT ? SW_SHOWMAXIMIZED : show);
 	UpdateWindow(g_main);
-	SetFocus(Cur()->sci);
+	FocusEditor();
+	StartClock();
 
 	HACCEL accel = BuildAccel();
 	MSG m;

@@ -1,6 +1,7 @@
 """Teste de fumaça: dirige o dpcode.exe de verdade por mensagens de janela e confere os arquivos salvos.
 
-Uso: python tests/smoke.py [--fotos PASTA]     (compile antes com build.bat)
+Uso: python tests/smoke.py [--fotos PASTA] [--parte NOME]     (compile antes com build.bat)
+Sem --parte, roda todas, cada uma no próprio processo e na própria pasta.
 Roda uma cópia em modo portátil numa pasta temporária; não toca nas suas configurações.
 """
 import ctypes as C
@@ -131,6 +132,22 @@ class App:
 
 
 def main():
+    parts = ["edicao", "sessao", "inicio", "linguagens"] + (["fotos"] if "--fotos" in sys.argv else [])
+    if "--parte" not in sys.argv:
+        # A paleta fecha ao perder o foco, e janelas simultâneas o disputam: as partes que a usam vão em sequência
+        start = lambda p: subprocess.Popen([sys.executable, "-X", "utf8", __file__, *sys.argv[1:], "--parte", p], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        together, bad = {p: start(p) for p in ("edicao", "linguagens")}, []
+        ready = {p: run.communicate()[0] for p, run in together.items()}
+        for p in parts:
+            run = together.get(p) or start(p)
+            out = ready.get(p) or run.communicate()[0]
+            print(f"== {p}\n" + out.decode("utf-8", "replace"))
+            if run.returncode:
+                bad.append(p)
+        print("Falhou: " + ", ".join(bad) if bad else "Todas as partes passaram.")
+        return bool(bad)
+    part = sys.argv[sys.argv.index("--parte") + 1]
+    assert part in parts, part
     load_ids()
     photos = pathlib.Path(sys.argv[sys.argv.index("--fotos") + 1]) if "--fotos" in sys.argv else None
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="dpc-"))
@@ -156,109 +173,164 @@ def main():
         return p.read_bytes()
 
     try:
-        c = fresh("a.c")
-        app = App(exe, c)
-        app.type("int main() {\nreturn 0;")  # "{" + Enter recua e desce o "}" inserido
-        check("recuo e fechamento automático", saved(c).replace(b"\r\n", b"\n"), b"int main() {\n    return 0;\n}")
-        app.msg(2013)  # SCI_SELECTALL
-        app.cmd("IDM_COMMENT")
-        check("comentar", saved(c).replace(b"\r\n", b"\n"), b"// int main() {\n//     return 0;\n// }")
-        app.cmd("IDM_COMMENT")
-        check("descomentar", saved(c).replace(b"\r\n", b"\n"), b"int main() {\n    return 0;\n}")
+        if part == "edicao":
+            c = fresh("a.c")
+            app = App(exe, c)
+            app.type("int main() {\nreturn 0;")  # "{" + Enter recua e desce o "}" inserido
+            check("recuo e fechamento automático", saved(c).replace(b"\r\n", b"\n"), b"int main() {\n    return 0;\n}")
+            app.msg(2013)  # SCI_SELECTALL
+            app.cmd("IDM_COMMENT")
+            check("comentar", saved(c).replace(b"\r\n", b"\n"), b"// int main() {\n//     return 0;\n// }")
+            app.cmd("IDM_COMMENT")
+            check("descomentar", saved(c).replace(b"\r\n", b"\n"), b"int main() {\n    return 0;\n}")
 
-        d = fresh("d.c", b"void f() {\n    x();")
-        app.close()
-        app = App(exe, d)
-        app.msg(2318)  # SCI_DOCUMENTEND
-        app.type("\n}")
-        check("fechamento alinha com a abertura", saved(d), b"void f() {\n    x();\n}")
+            d = fresh("d.c", b"void f() {\n    x();")
+            app.close()
+            app = App(exe, d)
+            app.msg(2318)  # SCI_DOCUMENTEND
+            app.type("\n}")
+            check("fechamento alinha com a abertura", saved(d), b"void f() {\n    x();\n}")
 
-        p = fresh("b.py", b"x = 1\nx = x + 1\n")
-        app.close()
-        app = App(exe, p)
-        app.cmd("IDM_REPLACE")
-        app.set_edit("IDC_FIND", "x")
-        app.set_edit("IDC_REPLACE", "total")
-        for _ in range(3):
-            app.key("IDC_REPLACE", 13)
-        check("substituir um a um, mantendo LF", saved(p), b"total = 1\ntotal = total + 1\n")
-        app.set_edit("IDC_FIND", "total")
-        app.cmd("IDM_NEXTMATCH")
-        app.key("IDC_FIND", 27)
-        app.msg(2025, 0)  # SCI_GOTOPOS
-        for _ in range(4):
+            p = fresh("b.py", b"x = 1\nx = x + 1\n")
+            app.close()
+            app = App(exe, p)
+            app.cmd("IDM_REPLACE")
+            app.set_edit("IDC_FIND", "x")
+            app.set_edit("IDC_REPLACE", "total")
+            for _ in range(3):
+                app.key("IDC_REPLACE", 13)
+            check("substituir um a um, mantendo LF", saved(p), b"total = 1\ntotal = total + 1\n")
+            app.set_edit("IDC_FIND", "total")
             app.cmd("IDM_NEXTMATCH")
-        app.type("y")
-        check("vários cursores", saved(p), b"y = 1\ny = y + 1\n")
-        app.msg(2318)  # SCI_DOCUMENTEND
-        app.type("if y:\nz")
-        check("recuo depois de dois-pontos", saved(p), b"y = 1\ny = y + 1\nif y:\n    z")
+            app.key("IDC_FIND", 27)
+            app.msg(2025, 0)  # SCI_GOTOPOS
+            for _ in range(4):
+                app.cmd("IDM_NEXTMATCH")
+            app.type("y")
+            check("vários cursores", saved(p), b"y = 1\ny = y + 1\n")
+            app.msg(2318)  # SCI_DOCUMENTEND
+            app.type("if y:\nz")
+            check("recuo depois de dois-pontos", saved(p), b"y = 1\ny = y + 1\nif y:\n    z")
 
-        latin = fresh("latin.txt", "ação\r\n".encode("cp1252"))
-        utf16 = fresh("u16.txt", "\ufeffação\r\n".encode("utf-16-le"))
-        bom = fresh("bom.txt", b"\xef\xbb\xbfoi\n")
-        binary = fresh("bin.dat", b"\x00\x01\x02abc")
-        app.close()
-        for f, want in ((latin, "!ação\r\n".encode("cp1252")), (utf16, "\ufeff!ação\r\n".encode("utf-16-le")), (bom, b"\xef\xbb\xbf!oi\n")):
-            app = App(exe, f)
-            app.msg(2316)  # SCI_DOCUMENTSTART
-            app.type("!")
-            check("codificação preservada: " + f.name, saved(f), want)
+            latin = fresh("latin.txt", "ação\r\n".encode("cp1252"))
+            utf16 = fresh("u16.txt", "\ufeffação\r\n".encode("utf-16-le"))
+            bom = fresh("bom.txt", b"\xef\xbb\xbfoi\n")
+            binary = fresh("bin.dat", b"\x00\x01\x02abc")
+            app.close()
+            for f, want in ((latin, "!ação\r\n".encode("cp1252")), (utf16, "\ufeff!ação\r\n".encode("utf-16-le")), (bom, b"\xef\xbb\xbf!oi\n")):
+                app = App(exe, f)
+                app.msg(2316)  # SCI_DOCUMENTSTART
+                app.type("!")
+                check("codificação preservada: " + f.name, saved(f), want)
+                app.close()
+
+            app = App(exe, binary)
+            app.type("x")
+            check("binário fica intacto", binary.read_bytes(), b"\x00\x01\x02abc")
             app.close()
 
-        app = App(exe, binary)
-        app.type("x")
-        check("binário fica intacto", binary.read_bytes(), b"\x00\x01\x02abc")
-        app.close()
-
-        # Sessão restaurada, pasta aberta e tema
-        fresh("sub/x.txt") if (tmp / "proj/sub").mkdir() is None else None
-        (tmp / "settings.ini").write_text(f"tema=escuro\njanela=60 60 1180 760\npasta={tmp / 'proj'}\narquivo=0|{p}\narquivo=0|{c}\nativo=1\n", encoding="utf-8")
-        app = App(exe)
-        check("sessão restaurada", app.title(), "a.c - proj - Dead Penguin Code")
-        app.cmd("IDM_NEXTTAB")
-        check("troca de aba", app.title(), "b.py - proj - Dead Penguin Code")
-        app.cmd("IDM_QUICKOPEN")
-        app.set_edit("IDC_PALEDIT", "latin")
-        time.sleep(0.5)
-        app.key("IDC_PALEDIT", 13)
-        check("ir para arquivo", app.title(), "latin.txt - proj - Dead Penguin Code")
-        app.cmd("IDM_FINDFILES")
-        app.set_edit("IDC_PALEDIT", "RETURN 0")
-        time.sleep(1.0)
-        app.key("IDC_PALEDIT", 13)
-        check("localizar na pasta", (app.title(), app.msg(2166, app.msg(2008))), ("a.c - proj - Dead Penguin Code", 1))
-        app.cmd("IDM_THEME")
-        app.close()
-        ini = (tmp / "settings.ini").read_text(encoding="utf-8")
-        check("tema salvo", "tema=claro" in ini, True)
-        check("fonte padrão", "fonte=JetBrainsMono NFM\n" in ini, True)
-        for version, want in (("", "JetBrainsMono NFM"), ("versao=2\n", "Consolas")):
-            (tmp / "settings.ini").write_text(version + "fonte=Consolas\n", encoding="utf-8")
+        if part == "sessao":
+            # Sessão restaurada, pasta aberta e tema
+            p, c = fresh("b.py", b"y = 1\n"), fresh("a.c", b"int main() {\n    return 0;\n}")
+            fresh("latin.txt", b"oi")
+            (tmp / "proj/sub").mkdir()
+            fresh("sub/x.txt")
+            (tmp / "settings.ini").write_text(f"tema=escuro\njanela=60 60 1180 760\npasta={tmp / 'proj'}\narquivo=0|{p}\narquivo=0|{c}\nativo=1\n", encoding="utf-8")
             app = App(exe)
+            check("sessão restaurada", app.title(), "a.c - proj - Dead Penguin Code")
+            app.cmd("IDM_NEXTTAB")
+            check("troca de aba", app.title(), "b.py - proj - Dead Penguin Code")
+            app.cmd("IDM_QUICKOPEN")
+            app.set_edit("IDC_PALEDIT", "latin")
+            time.sleep(0.5)
+            app.key("IDC_PALEDIT", 13)
+            check("ir para arquivo", app.title(), "latin.txt - proj - Dead Penguin Code")
+            app.cmd("IDM_FINDFILES")
+            app.set_edit("IDC_PALEDIT", "RETURN 0")
+            time.sleep(1.0)
+            app.key("IDC_PALEDIT", 13)
+            check("localizar na pasta", (app.title(), app.msg(2166, app.msg(2008))), ("a.c - proj - Dead Penguin Code", 1))
+            app.cmd("IDM_THEME")
             app.close()
-            got = re.search(r"^fonte=(.*)$", (tmp / "settings.ini").read_text(encoding="utf-8"), re.M)[1]
-            check("Consolas " + ("escolhida é mantida" if version else "da versão 1.0 vira o novo padrão"), got, want)
+            ini = (tmp / "settings.ini").read_text(encoding="utf-8")
+            check("tema salvo", "tema=claro" in ini, True)
+            check("fonte padrão", "fonte=JetBrainsMono NFM\n" in ini, True)
+            for version, want in (("", "JetBrainsMono NFM"), ("versao=2\n", "Consolas")):
+                (tmp / "settings.ini").write_text(version + "fonte=Consolas\n", encoding="utf-8")
+                app = App(exe)
+                app.close()
+                got = re.search(r"^fonte=(.*)$", (tmp / "settings.ini").read_text(encoding="utf-8"), re.M)[1]
+                check("Consolas " + ("escolhida é mantida" if version else "da versão 1.0 vira o novo padrão"), got, want)
 
-        # Todos os lexers do catálogo abrem e realçam sem derrubar o programa
-        conf = (ROOT / "src/languages.conf").read_text(encoding="utf-8")
-        exts, names = [], re.findall(r"^\[(.+)\]$", conf, re.M)
-        for block in re.split(r"^\[.+\]$", conf, flags=re.M)[1:]:
-            m = re.search(r"^ext=(\S+)", block, re.M)
-            if m:
-                exts.append(m[1])
-        sample = ('#include <x>\n// c\n/* b\n b */\nfn main(a, b) { if (a == 1) return "s\\n" + \'c\' * 0x1F; }\n'
-                  "# x\n-- y\n<a href=\"b\">t</a>\nclass A:\n    def f(self): pass\n%{ $v @w :z `q` \"\"\"\n").encode() * 20
-        files = [fresh(f"t{i}.{e}", sample) for i, e in enumerate(exts)]
-        for i in range(0, len(files), 60):
-            app = App(exe, *files[i:i + 60])
-            for _ in range(len(files[i:i + 60])):
-                app.cmd("IDM_NEXTTAB")
-                app.msg(4003, 0, -1)  # SCI_COLOURISE até o fim
+        if part == "inicio":
+            repo = tmp / "proj"
+            c = fresh("a.c", b"int x;\n")
+            (repo / ".git").mkdir()
+            (repo / ".git/HEAD").write_text("ref: refs/heads/pinguim\n", encoding="utf-8")
+            (tmp / "settings.ini").write_text(f"janela=60 60 1180 760\npasta={repo}\n", encoding="utf-8")
+            shown = lambda cls: any(n == cls and v for n, _, v in children(app.main))
+            key = lambda ch: u.SendMessageW(next(h for n, h, _ in children(app.main) if n == "DpcDash"), WM_CHAR, ord(ch), 0)
+            app = App(exe)
+            check("abre na tela inicial", (shown("DpcDash"), shown("Scintilla"), app.title()), (True, False, "proj - Dead Penguin Code"))
+            for name in ("IDM_SAVE", "IDM_FIND", "IDM_RUN", "IDM_COMMENT", "IDM_CLOSE"):
+                app.cmd(name)
+            check("comandos de edição não agem nela", (shown("DpcDash"), shown("DpcFind")), (True, False))
+            check("sem barra de menu", u.GetMenu(W.HWND(app.main)), 0)
+            menu = lambda: u.GetMenu(W.HWND(app.main)) != 0
+            u.PostMessageW(app.main, 0x112, 0xF100, 0)  # Alt: WM_SYSCOMMAND, SC_KEYMENU
+            time.sleep(0.3)
+            during = menu()
+            u.PostMessageW(app.main, 0x1F, 0, 0)  # WM_CANCELMODE
+            time.sleep(0.3)
+            check("Alt mostra o menu só durante o uso", (during, menu()), (True, False))
+            for _ in range(2):  # a segunda vez falharia se a primeira destruísse os submenus
+                u.PostMessageW(app.main, WM_COMMAND, IDS["IDM_MENU"], 0)
+                time.sleep(0.3)
+                popup = u.FindWindowW("#32768", None)
+                u.PostMessageW(app.main, 0x1F, 0, 0)
+                time.sleep(0.2)
+                check("botão de menu abre", bool(popup), True)
+            app.cmd("IDM_MENUBAR")
+            check("barra de menu pode ser mostrada", u.GetMenu(W.HWND(app.main)) != 0, True)
+            key("n")
+            time.sleep(0.2)
+            check("tecla n abre um arquivo novo", (shown("DpcDash"), shown("Scintilla")), (False, True))
+            app.cmd("IDM_CLOSE")
+            check("fechar a última aba volta a ela", shown("DpcDash"), True)
+            app.cmd("IDM_QUICKOPEN")
+            app.set_edit("IDC_PALEDIT", "a.c")
+            time.sleep(0.5)
+            app.key("IDC_PALEDIT", 13)
+            check("abrir arquivo sai dela", (shown("DpcDash"), app.title()), (False, "a.c - proj - Dead Penguin Code"))
+            app.cmd("IDM_CLOSE")
+            key("r")
+            time.sleep(0.2)
+            app.key("IDC_PALEDIT", 13)
+            check("recentes reabrem o arquivo", app.title(), "a.c - proj - Dead Penguin Code")
             app.close()
-        check(f"{len(files)} de {len(names)} linguagens realçadas sem erro", True, True)
+            text = (tmp / "settings.ini").read_text(encoding="utf-8")
+            check("recentes e menu salvos", (f"recente={c}\n" in text, "barra_menu=1\n" in text), (True, True))
 
-        if photos:
+        if part == "linguagens":
+            # Todos os lexers do catálogo abrem e realçam sem derrubar o programa
+            conf = (ROOT / "src/languages.conf").read_text(encoding="utf-8")
+            exts, names = [], re.findall(r"^\[(.+)\]$", conf, re.M)
+            for block in re.split(r"^\[.+\]$", conf, flags=re.M)[1:]:
+                m = re.search(r"^ext=(\S+)", block, re.M)
+                if m:
+                    exts.append(m[1])
+            sample = ('#include <x>\n// c\n/* b\n b */\nfn main(a, b) { if (a == 1) return "s\\n" + \'c\' * 0x1F; }\n'
+                      "# x\n-- y\n<a href=\"b\">t</a>\nclass A:\n    def f(self): pass\n%{ $v @w :z `q` \"\"\"\n").encode() * 20
+            files = [fresh(f"t{i}.{e}", sample) for i, e in enumerate(exts)]
+            for i in range(0, len(files), 60):
+                app = App(exe, *files[i:i + 60])
+                for _ in range(len(files[i:i + 60])):
+                    app.cmd("IDM_NEXTTAB")
+                    app.msg(4003, 0, -1)  # SCI_COLOURISE até o fim
+                app.close()
+            check(f"{len(files)} de {len(names)} linguagens realçadas sem erro", True, True)
+
+        if part == "fotos":
             photos.mkdir(parents=True, exist_ok=True)
             demo = ROOT / "tests/exemplos"
             for theme in ("escuro", "claro"):
@@ -275,6 +347,15 @@ def main():
                 app.cmd("IDM_REPLACE")
                 app.set_edit("IDC_FIND", "total")
                 app.photo(photos / f"{theme}-busca.png")
+                app.key("IDC_FIND", 27)
+                app.cmd("IDM_QUICKOPEN")
+                time.sleep(0.4)
+                app.photo(photos / f"{theme}-arquivos.png")
+                app.close()
+                (tmp / "settings.ini").write_text(f"tema={theme}\njanela=60 60 1180 760\n", encoding="utf-8")
+                app = App(exe)
+                time.sleep(0.3)
+                app.photo(photos / f"{theme}-inicio.png")
                 app.close()
     finally:
         if app and app.proc.poll() is None:

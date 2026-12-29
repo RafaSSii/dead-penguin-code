@@ -13,6 +13,8 @@ struct ClsStyle {
 	bool italic = false;
 };
 
+enum class Hue : uint8_t { Blue, Green, Mauve, Red, Peach, Yellow, Teal, Gray, Count };
+
 struct Theme {
 	const wchar_t *name;
 	bool dark;
@@ -21,7 +23,10 @@ struct Theme {
 	bool selHasFg;
 	// interface
 	COLORREF panel, panelFg, muted, bar, tabActive, border, accent, hover, input;
+	COLORREF onHue;  // texto sobre um bloco colorido
+	COLORREF hue[static_cast<int>(Hue::Count)];
 	ClsStyle cls[static_cast<int>(Cls::Count)];
+	COLORREF operator[](Hue h) const { return hue[static_cast<int>(h)]; }
 };
 
 const Theme &GetTheme(bool dark);

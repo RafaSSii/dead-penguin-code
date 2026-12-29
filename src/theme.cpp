@@ -14,6 +14,8 @@ const Theme kDevCpp = {
 	true,
 	Hex(0xFFFFFF), Hex(0x000000), Hex(0x5A5A5A), Hex(0xF0F0F0), Hex(0xFFFFFF), Hex(0xC4C4C4), Hex(0x0078D7),
 	Hex(0xE1E1E1), Hex(0xFFFFFF),
+	Hex(0xFFFFFF),
+	{Hex(0x0063B1), Hex(0x107C10), Hex(0x800080), Hex(0xC00000), Hex(0xB84A00), Hex(0x8A6A00), Hex(0x007A7A), Hex(0x5A5A5A)},
 	{
 		{Hex(0x000000)},               // Text
 		{Hex(0x0078D7), false, true},  // Comment
@@ -47,7 +49,9 @@ const Theme kMocha = {
 	Hex(0x1E1E2E), Hex(0x7F849C), Hex(0xB4BEFE), Hex(0x45475A), Hex(0x94E2D5), Hex(0x45475A), Hex(0xF5C2E7),
 	false,
 	Hex(0x181825), Hex(0xCDD6F4), Hex(0xA6ADC8), Hex(0x11111B), Hex(0x1E1E2E), Hex(0x313244), Hex(0xCBA6F7),
-	Hex(0x313244), Hex(0x313244),
+	Hex(0x313244), Hex(0x181825),
+	Hex(0x181825),
+	{Hex(0x89B4FA), Hex(0xA6E3A1), Hex(0xCBA6F7), Hex(0xF38BA8), Hex(0xFAB387), Hex(0xF9E2AF), Hex(0x94E2D5), Hex(0x9399B2)},
 	{
 		{Hex(0xCDD6F4)},               // Text        text
 		{Hex(0x9399B2), false, true},  // Comment     overlay2
