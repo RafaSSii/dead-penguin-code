@@ -104,6 +104,17 @@ class App:
     def key(self, name, vk):
         u.SendMessageW(self.edit(name), WM_KEYDOWN, vk, 0)
 
+    def pick(self, cmd, text, wait):
+        """Abre a paleta, digita e confirma. Ela fecha ao perder o foco; se outra janela o tomar, tenta de novo."""
+        for _ in range(8):
+            self.cmd(cmd)
+            if text:
+                self.set_edit("IDC_PALEDIT", text)
+            time.sleep(wait)
+            if any(n == "DpcPalette" and v for n, _, v in children(self.main)):
+                return self.key("IDC_PALEDIT", 13)
+        raise AssertionError("a paleta não ficou aberta")
+
     def title(self):
         b = C.create_unicode_buffer(512)
         u.GetWindowTextW(W.HWND(self.main), b, 512)
@@ -111,6 +122,7 @@ class App:
 
     def photo(self, path):
         from PIL import Image
+        time.sleep(0.3)  # espera a janela terminar de se redesenhar
         r = W.RECT()
         u.GetWindowRect(W.HWND(self.main), C.byref(r))
         w, h = r.right - r.left, r.bottom - r.top
@@ -240,27 +252,23 @@ def main():
             check("sessão restaurada", app.title(), "a.c - proj - Dead Penguin Code")
             app.cmd("IDM_NEXTTAB")
             check("troca de aba", app.title(), "b.py - proj - Dead Penguin Code")
-            app.cmd("IDM_QUICKOPEN")
-            app.set_edit("IDC_PALEDIT", "latin")
-            time.sleep(0.5)
-            app.key("IDC_PALEDIT", 13)
+            app.pick("IDM_QUICKOPEN", "latin", 0.5)
             check("ir para arquivo", app.title(), "latin.txt - proj - Dead Penguin Code")
-            app.cmd("IDM_FINDFILES")
-            app.set_edit("IDC_PALEDIT", "RETURN 0")
-            time.sleep(1.0)
-            app.key("IDC_PALEDIT", 13)
+            app.pick("IDM_FINDFILES", "RETURN 0", 1.0)
             check("localizar na pasta", (app.title(), app.msg(2166, app.msg(2008))), ("a.c - proj - Dead Penguin Code", 1))
             app.cmd("IDM_THEME")
             app.close()
             ini = (tmp / "settings.ini").read_text(encoding="utf-8")
             check("tema salvo", "tema=claro" in ini, True)
-            check("fonte padrão", "fonte=JetBrainsMono NFM\n" in ini, True)
-            for version, want in (("", "JetBrainsMono NFM"), ("versao=2\n", "Consolas")):
-                (tmp / "settings.ini").write_text(version + "fonte=Consolas\n", encoding="utf-8")
+            check("fonte padrão", "fonte=Fira Code DPC\n" in ini, True)
+            for version, old, want, name in (("", "Consolas", "Fira Code DPC", "Consolas da versão 1.0 vira o novo padrão"),
+                                             ("versao=2\n", "Consolas", "Consolas", "Consolas escolhida é mantida"),
+                                             ("versao=2\n", "JetBrainsMono NFM", "Fira Code DPC", "JetBrains Mono da versão 1.2 vira o novo padrão")):
+                (tmp / "settings.ini").write_text(version + f"fonte={old}\n", encoding="utf-8")
                 app = App(exe)
                 app.close()
                 got = re.search(r"^fonte=(.*)$", (tmp / "settings.ini").read_text(encoding="utf-8"), re.M)[1]
-                check("Consolas " + ("escolhida é mantida" if version else "da versão 1.0 vira o novo padrão"), got, want)
+                check(name, got, want)
 
         if part == "inicio":
             repo = tmp / "proj"
@@ -297,10 +305,7 @@ def main():
             check("tecla n abre um arquivo novo", (shown("DpcDash"), shown("Scintilla")), (False, True))
             app.cmd("IDM_CLOSE")
             check("fechar a última aba volta a ela", shown("DpcDash"), True)
-            app.cmd("IDM_QUICKOPEN")
-            app.set_edit("IDC_PALEDIT", "a.c")
-            time.sleep(0.5)
-            app.key("IDC_PALEDIT", 13)
+            app.pick("IDM_QUICKOPEN", "a.c", 0.5)
             check("abrir arquivo sai dela", (shown("DpcDash"), app.title()), (False, "a.c - proj - Dead Penguin Code"))
             app.cmd("IDM_CLOSE")
             key("r")

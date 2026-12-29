@@ -40,6 +40,7 @@
 #include <richedit.h>
 #include <windowsx.h>
 #include <shellscalingapi.h>
+#include <usp10.h>	// Dead Penguin Code: ligaduras
 
 #include "ScintillaTypes.h"
 
@@ -95,6 +96,7 @@ void SetLogFont(LOGFONTW &lf, const char *faceName, CharacterSet characterSet, X
 struct FontGDI : public FontWin {
 	HFONT hfont = {};
 	CharacterSet characterSet = CharacterSet::Ansi;
+	mutable SCRIPT_CACHE shapeCache = nullptr;	// Dead Penguin Code
 	FontGDI(HFONT hfont_, CharacterSet characterSet_) noexcept : hfont(hfont_), characterSet(characterSet_) {
 		// Takes ownership and deletes the font
 	}
@@ -109,6 +111,7 @@ struct FontGDI : public FontWin {
 	FontGDI &operator=(const FontGDI &) = delete;
 	FontGDI &operator=(FontGDI &&) = delete;
 	~FontGDI() noexcept override {
+		::ScriptFreeCache(&shapeCache);
 		if (hfont)
 			::DeleteObject(hfont);
 	}
@@ -651,6 +654,50 @@ std::unique_ptr<IScreenLineLayout> SurfaceGDI::Layout(const IScreenLine *) {
 
 using TextPositionsI = VarBuffer<int, stackBufferLength>;
 
+// Dead Penguin Code: desenha com as ligaduras da fonte (== != -> ...), que o ExtTextOutW ignora.
+// Só vale quando cada caractere continua com um glifo, como nas fontes de código: assim as larguras
+// medidas pelo Scintilla seguem corretas. Devolve false para desenhar do jeito comum.
+bool DrawLigatures(HDC hdc, const Font *font_, int x, int y, UINT options, const RECT &rc, const wchar_t *text, int len) noexcept {
+	constexpr int maxRun = 512;
+	if (len < 2 || len > maxRun)
+		return false;
+	bool pair = false;
+	for (int i = 0; i < len; i++) {
+		if (text[i] < L' ' || text[i] >= 0x250)
+			return false;
+		pair = pair || (i && text[i] != L' ' && text[i - 1] != L' ');
+	}
+	const FontGDI *pfm = dynamic_cast<const FontGDI *>(font_);
+	if (!pair || !pfm)
+		return false;
+	static const SCRIPT_ANALYSIS latin = []() noexcept {
+		SCRIPT_ITEM items[3] = {};
+		int count = 0;
+		::ScriptItemize(L"a", 1, 2, nullptr, nullptr, items, &count);
+		return items[0].a;
+	}();
+	SCRIPT_ANALYSIS analysis = latin;
+	WORD glyphs[maxRun], clusters[maxRun];
+	SCRIPT_CHARPROP charProps[maxRun];
+	SCRIPT_GLYPHPROP glyphProps[maxRun];
+	int count = 0;
+	constexpr OPENTYPE_TAG tagLatin = 0x6e74616c;	// 'latn'
+	if (FAILED(::ScriptShapeOpenType(hdc, &pfm->shapeCache, &analysis, tagLatin, 0, nullptr, nullptr, 0,
+		text, len, maxRun, clusters, charProps, glyphs, glyphProps, &count)) || count != len)
+		return false;
+	int ends[maxRun];
+	SIZE size{};
+	if (!::GetTextExtentExPointW(hdc, text, len, 0, nullptr, ends, &size))
+		return false;
+	for (int i = 0; i < len; i++) {
+		if (clusters[i] != i || !glyphs[i])
+			return false;
+	}
+	for (int i = len - 1; i > 0; i--)
+		ends[i] -= ends[i - 1];
+	return ::ExtTextOutW(hdc, x, y, options | ETO_GLYPH_INDEX, &rc, reinterpret_cast<LPCWSTR>(glyphs), len, ends) != 0;
+}
+
 void SurfaceGDI::DrawTextCommon(PRectangle rc, const Font *font_, XYPOSITION ybase, std::string_view text, UINT fuOptions) {
 	SetFont(font_);
 	const RECT rcw = RectFromPRectangle(rc);
@@ -659,7 +706,8 @@ void SurfaceGDI::DrawTextCommon(PRectangle rc, const Font *font_, XYPOSITION yba
 
 	if (mode.codePage == CpUtf8) {
 		const TextWide tbuf(text, mode.codePage);
-		::ExtTextOutW(hdc, x, yBaseInt, fuOptions, &rcw, tbuf.buffer, tbuf.tlen, nullptr);
+		if (!DrawLigatures(hdc, font_, x, yBaseInt, fuOptions, rcw, tbuf.buffer, tbuf.tlen))
+			::ExtTextOutW(hdc, x, yBaseInt, fuOptions, &rcw, tbuf.buffer, tbuf.tlen, nullptr);
 	} else {
 		::ExtTextOutA(hdc, x, yBaseInt, fuOptions, &rcw, text.data(), static_cast<UINT>(text.length()), nullptr);
 	}
@@ -754,7 +802,8 @@ void SurfaceGDI::DrawTextCommonUTF8(PRectangle rc, const Font *font_, XYPOSITION
 	const int yBaseInt = static_cast<int>(ybase);
 
 	const TextWide tbuf(text, CpUtf8);
-	::ExtTextOutW(hdc, x, yBaseInt, fuOptions, &rcw, tbuf.buffer, tbuf.tlen, nullptr);
+	if (!DrawLigatures(hdc, font_, x, yBaseInt, fuOptions, rcw, tbuf.buffer, tbuf.tlen))
+		::ExtTextOutW(hdc, x, yBaseInt, fuOptions, &rcw, tbuf.buffer, tbuf.tlen, nullptr);
 }
 
 void SurfaceGDI::DrawTextNoClipUTF8(PRectangle rc, const Font *font_, XYPOSITION ybase, std::string_view text,

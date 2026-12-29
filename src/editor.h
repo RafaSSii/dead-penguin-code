@@ -7,7 +7,7 @@ enum class Enc { Utf8, Utf8Bom, Utf16LE, Utf16BE, Ansi };
 const wchar_t *EncName(Enc e);
 
 // Embutida no executável (third_party/jetbrains-mono)
-inline constexpr char kDefaultFont[] = "JetBrainsMono NFM";
+inline constexpr char kDefaultFont[] = "Fira Code DPC";
 
 struct EditorConfig {
 	std::string font = kDefaultFont;

@@ -98,7 +98,7 @@ const Cmd kCmds[] = {
 	{IDM_INDENT, L"Escolher recuo...", L"", 0, 0},
 	{IDM_EOL, L"Alternar fim de linha CRLF/LF", L"", 0, 0},
 	{IDM_FONT, L"Escolher fonte...", L"", 0, 0},
-	{IDM_FONTDEFAULT, L"Usar fonte padrão (JetBrains Mono)", L"", 0, 0},
+	{IDM_FONTDEFAULT, L"Usar fonte padrão (Fira Code, a do LazyVim)", L"", 0, 0},
 	{IDM_SETTINGS, L"Abrir settings.ini", L"Ctrl+,", C, VK_OEM_COMMA},
 	{IDM_LANGFILE, L"Adicionar ou alterar linguagens", L"", 0, 0},
 	{IDM_RUN, L"Executar arquivo", L"F5", 0, VK_F5},
@@ -201,7 +201,7 @@ std::string_view Resource(int id) {
 
 // Registra a fonte embutida só para este processo. A interface usa sempre ela, por causa dos ícones.
 void EnsureFont() {
-	for (const int id : {IDR_FONT_REGULAR, IDR_FONT_BOLD, IDR_FONT_ITALIC}) {
+	for (const int id : {IDR_FONT_REGULAR, IDR_FONT_BOLD, IDR_FONT_ITALIC, IDR_FONT_BOLDITALIC}) {
 		const std::string_view data = Resource(id);
 		DWORD n = 0;
 		if (!data.empty()) AddFontMemResourceEx(const_cast<char *>(data.data()), static_cast<DWORD>(data.size()), nullptr, &n);
@@ -336,8 +336,8 @@ Session LoadSettings() {
 			if (bar != std::string::npos) s.files.emplace_back(Widen(val.substr(bar + 1)), n);
 		}
 	}
-	// A 1.0 gravava o padrão antigo mesmo sem o usuário ter escolhido nada
-	if (version < 2 && g_cfg.font == "Consolas") g_cfg.font = kDefaultFont;
+	// As versões antigas gravavam o padrão da época mesmo sem o usuário ter escolhido nada
+	if ((version < 2 && g_cfg.font == "Consolas") || (version < 3 && g_cfg.font == "JetBrainsMono NFM")) g_cfg.font = kDefaultFont;
 	return s;
 }
 
@@ -345,7 +345,7 @@ void SaveSettings() {
 	std::string o = "# Dead Penguin Code\n# tema: claro (Dev-C++) ou escuro (Catppuccin Mocha)\n";
 	const auto put = [&](const char *k, const std::string &v) { o += std::string(k) + "=" + v + "\n"; };
 	const auto num = [&](const char *k, int v) { put(k, std::to_string(v)); };
-	num("versao", 2);
+	num("versao", 3);
 	put("tema", g_cfg.dark ? "escuro" : "claro");
 	put("fonte", g_cfg.font);
 	num("tamanho_fonte", g_cfg.fontSize);
@@ -422,10 +422,10 @@ void ApplyUiTheme() {
 void MakeFonts() {
 	const auto make = [](HFONT &f, int height, int weight) {
 		if (f) DeleteObject(f);
-		f = CreateFontW(height, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, Widen(kDefaultFont).c_str());
+		f = CreateFontW(height, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, Widen(kDefaultFont).c_str());
 	};
-	make(g_ui, -Dpi(13), FW_NORMAL);
-	make(g_bold, -Dpi(13), FW_BOLD);
+	make(g_ui, -Dpi(16), FW_NORMAL);
+	make(g_bold, -Dpi(16), FW_BOLD);
 	make(g_icons, -Dpi(18), FW_NORMAL);
 	make(g_sep, StatusH(), FW_NORMAL);
 	for (HWND h : {g_tree, g_findEdit, g_replEdit, g_palEdit, g_palList}) SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(g_ui), TRUE);
@@ -1004,8 +1004,8 @@ void LayoutFind() {
 	GetClientRect(g_find, &r);
 	const int row = Dpi(26), y0 = Dpi(7), y1 = Dpi(39), x = Dpi(10);
 	const int w = std::clamp<int>(r.right - Dpi(360), Dpi(120), Dpi(420));
-	MoveWindow(g_findEdit, x + Dpi(6), y0 + Dpi(5), w - Dpi(12), row - Dpi(8), TRUE);
-	MoveWindow(g_replEdit, x + Dpi(6), y1 + Dpi(5), w - Dpi(12), row - Dpi(8), TRUE);
+	MoveWindow(g_findEdit, x + Dpi(6), y0 + Dpi(3), w - Dpi(12), row - Dpi(6), TRUE);
+	MoveWindow(g_replEdit, x + Dpi(6), y1 + Dpi(3), w - Dpi(12), row - Dpi(6), TRUE);
 	g_findButtons.clear();
 	int bx = x + w + Dpi(8);
 	const auto add = [&](int id, const wchar_t *t, int width, int y, bool on = false) {
@@ -1020,7 +1020,7 @@ void LayoutFind() {
 	add(FB_CLOSE, L"\uEA76", 28, y0);
 	if (g_replaceMode) {
 		bx = x + w + Dpi(8);
-		add(FB_REPLACE, L"Substituir", 96, y1);
+		add(FB_REPLACE, L"Substituir", 110, y1);
 		add(FB_ALL, L"Todas", 60, y1);
 	}
 }
@@ -1069,7 +1069,7 @@ LRESULT CALLBACK FindProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
 				RECT b;
 				GetWindowRect(e, &b);
 				MapWindowPoints(nullptr, h, reinterpret_cast<POINT *>(&b), 2);
-				InflateRect(&b, Dpi(6), Dpi(5));
+				InflateRect(&b, Dpi(6), Dpi(3));
 				Fill(dc, b, g_badRegex && e == g_findEdit ? t.cls[static_cast<int>(Cls::Error)].fg : t.border);
 				InflateRect(&b, -1, -1);
 				Fill(dc, b, t.input);
@@ -1673,6 +1673,7 @@ void RunCommand(int id) {
 	case IDM_FONT: PickFont(); break;
 	case IDM_FONTDEFAULT:
 		g_cfg.font = kDefaultFont;
+		g_cfg.fontSize = EditorConfig().fontSize;
 		for (auto &x : g_docs) ApplyStyle(*x, g_cfg);
 		break;
 	case IDM_SETTINGS: SaveSettings(); OpenPath(SettingsPath()); break;
@@ -1681,7 +1682,7 @@ void RunCommand(int id) {
 	case IDM_TERMINAL: OpenTerminal(); break;
 	case IDM_ABOUT:
 		Ask(L"Dead Penguin Code " DPC_VERSION L"\n\nEditor nativo e leve, com " + std::to_wstring(Languages().size()) +
-				L" linguagens.\n\nUsa Scintilla e Lexilla, de Neil Hodgson.\nTemas: Dev-C++ Classic Plus e Catppuccin Mocha.\nFonte: JetBrains Mono (Nerd Font), licença OFL.", MB_ICONINFORMATION);
+				L" linguagens.\n\nUsa Scintilla e Lexilla, de Neil Hodgson.\nTemas: Dev-C++ Classic Plus e Catppuccin Mocha.\nFontes: Fira Code e Victor Mono (Nerd Fonts), licença OFL.", MB_ICONINFORMATION);
 		break;
 	}
 }
@@ -2138,7 +2139,7 @@ void PaintDash(HDC dc, const RECT &r) {
 		const auto &logo = Logo();
 		const int room = std::min<int>(r.right - Dpi(32), Dpi(860));
 		for (int px = Dpi(15); px >= Dpi(6); px--) {
-			HFONT f = CreateFontW(-px, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, Widen(kDefaultFont).c_str());
+			HFONT f = CreateFontW(-px, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, Widen(kDefaultFont).c_str());
 			HGDIOBJ old = SelectObject(dc, f);
 			TEXTMETRICW m;
 			GetTextMetricsW(dc, &m);

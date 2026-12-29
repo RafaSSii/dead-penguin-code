@@ -18,6 +18,7 @@ add_compile_definitions(UNICODE _UNICODE)
 file(GLOB SCINTILLA CONFIGURE_DEPENDS third_party/scintilla/src/*.cxx third_party/scintilla/win32/*.cxx)
 list(FILTER SCINTILLA EXCLUDE REGEX "ScintillaDLL")
 add_library(scintilla STATIC ${SCINTILLA})
+target_link_libraries(scintilla PRIVATE usp10)
 target_include_directories(scintilla PUBLIC third_party/scintilla/include PRIVATE third_party/scintilla/src)
 # GDI em vez de Direct2D: menos memória, e o texto fica igual ao do gVim
 target_compile_definitions(scintilla PRIVATE DISABLE_D2D)
@@ -27,9 +28,9 @@ add_library(lexilla STATIC ${LEXILLA})
 target_include_directories(lexilla PUBLIC third_party/lexilla/include PRIVATE third_party/lexilla/lexlib third_party/scintilla/include)
 
 add_executable(dpcode WIN32 src/main.cpp src/editor.cpp src/languages.cpp src/theme.cpp src/icons.cpp res/app.rc)
-file(GLOB JBMONO CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/third_party/jetbrains-mono/*.ttf)
+file(GLOB FONTES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/third_party/fira-code/*.ttf)
 set_source_files_properties(res/app.rc PROPERTIES OBJECT_DEPENDS
-  "${JBMONO};${CMAKE_SOURCE_DIR}/src/languages.conf;${CMAKE_SOURCE_DIR}/res/app.ico;${CMAKE_SOURCE_DIR}/res/app.manifest")
+  "${FONTES};${CMAKE_SOURCE_DIR}/src/languages.conf;${CMAKE_SOURCE_DIR}/res/app.ico;${CMAKE_SOURCE_DIR}/res/app.manifest")
 target_compile_options(dpcode PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4>)
 target_link_options(dpcode PRIVATE /MANIFEST:NO)
 target_link_libraries(dpcode PRIVATE scintilla lexilla comctl32 comdlg32 dwmapi gdi32 imm32 msimg32 ole32 oleaut32

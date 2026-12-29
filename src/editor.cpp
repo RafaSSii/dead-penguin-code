@@ -28,7 +28,7 @@ void PaintLineNumber(HWND h) {
 	char face[LF_FACESIZE * 4] = "";
 	Sci(h, SCI_STYLEGETFONT, STYLE_LINENUMBER, face);
 	const int size = std::max<int>(2, static_cast<int>(Sci(h, SCI_STYLEGETSIZE, STYLE_LINENUMBER) + Sci(h, SCI_GETZOOM)));
-	HFONT font = CreateFontW(-MulDiv(size, GetDpiForWindow(h), 72), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, Widen(face).c_str());
+	HFONT font = CreateFontW(-MulDiv(size, GetDpiForWindow(h), 72), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, strcmp(face, kDefaultFont) ? CLEARTYPE_QUALITY : ANTIALIASED_QUALITY, 0, Widen(face).c_str());
 	HDC dc = GetDC(h);
 	HGDIOBJ old = SelectObject(dc, font);
 	const std::wstring n = std::to_wstring(line + 1);
@@ -263,8 +263,6 @@ HWND CreateEditor(HWND parent) {
 	Sci(s, SCI_SETTABINDENTS, 1);
 	Sci(s, SCI_SETBACKSPACEUNINDENTS, 1);
 	Sci(s, SCI_SETCARETWIDTH, 2);
-	Sci(s, SCI_SETEXTRAASCENT, 1);
-	Sci(s, SCI_SETEXTRADESCENT, 1);
 	Sci(s, SCI_SETYCARETPOLICY, CARET_SLOP | CARET_STRICT | CARET_EVEN, 3);
 	Sci(s, SCI_AUTOCSETSEPARATOR, '\n');
 	Sci(s, SCI_AUTOCSETIGNORECASE, 1);
@@ -294,7 +292,11 @@ void ApplyStyle(Doc &d, const EditorConfig &cfg) {
 	Sci(s, SCI_STYLESETFORE, STYLE_DEFAULT, t.fg);
 	Sci(s, SCI_STYLESETBACK, STYLE_DEFAULT, t.bg);
 	Sci(s, SCI_STYLECLEARALL);
-	Sci(s, SCI_SETFONTQUALITY, SC_EFF_QUALITY_LCD_OPTIMIZED);
+	// A fonte padrão reproduz a do LazyVim: linhas de 20 px a 12 pt e suavização em tons de cinza
+	const bool own = cfg.font == kDefaultFont;
+	Sci(s, SCI_SETEXTRAASCENT, own ? 0 : 1);
+	Sci(s, SCI_SETEXTRADESCENT, own ? 0 : 1);
+	Sci(s, SCI_SETFONTQUALITY, own ? SC_EFF_QUALITY_ANTIALIASED : SC_EFF_QUALITY_LCD_OPTIMIZED);
 
 	const auto style = [&](int n, Cls c) {
 		if (c == Cls::Char && lang.squoteString) c = Cls::String;
