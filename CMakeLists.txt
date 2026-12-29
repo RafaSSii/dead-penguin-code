@@ -28,7 +28,7 @@ add_library(lexilla STATIC ${LEXILLA})
 target_include_directories(lexilla PUBLIC third_party/lexilla/include PRIVATE third_party/lexilla/lexlib third_party/scintilla/include)
 
 add_executable(dpcode WIN32 src/main.cpp src/editor.cpp src/languages.cpp src/theme.cpp src/icons.cpp res/app.rc)
-file(GLOB FONTES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/third_party/fira-code/*.ttf)
+file(GLOB FONTES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/third_party/jetbrains-mono/*.ttf)
 set_source_files_properties(res/app.rc PROPERTIES OBJECT_DEPENDS
   "${FONTES};${CMAKE_SOURCE_DIR}/src/languages.conf;${CMAKE_SOURCE_DIR}/res/app.ico;${CMAKE_SOURCE_DIR}/res/app.manifest")
 target_compile_options(dpcode PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4>)

@@ -292,7 +292,7 @@ void ApplyStyle(Doc &d, const EditorConfig &cfg) {
 	Sci(s, SCI_STYLESETFORE, STYLE_DEFAULT, t.fg);
 	Sci(s, SCI_STYLESETBACK, STYLE_DEFAULT, t.bg);
 	Sci(s, SCI_STYLECLEARALL);
-	// A fonte padrão reproduz a do LazyVim: linhas de 20 px a 12 pt e suavização em tons de cinza
+	// A fonte padrão usa a altura de linha dela e suavização em tons de cinza, como nos terminais
 	const bool own = cfg.font == kDefaultFont;
 	Sci(s, SCI_SETEXTRAASCENT, own ? 0 : 1);
 	Sci(s, SCI_SETEXTRADESCENT, own ? 0 : 1);

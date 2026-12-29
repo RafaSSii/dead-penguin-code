@@ -260,14 +260,14 @@ def main():
             app.close()
             ini = (tmp / "settings.ini").read_text(encoding="utf-8")
             check("tema salvo", "tema=claro" in ini, True)
-            check("fonte padrão", "fonte=Fira Code DPC\n" in ini, True)
-            for version, old, want, name in (("", "Consolas", "Fira Code DPC", "Consolas da versão 1.0 vira o novo padrão"),
-                                             ("versao=2\n", "Consolas", "Consolas", "Consolas escolhida é mantida"),
-                                             ("versao=2\n", "JetBrainsMono NFM", "Fira Code DPC", "JetBrains Mono da versão 1.2 vira o novo padrão")):
-                (tmp / "settings.ini").write_text(version + f"fonte={old}\n", encoding="utf-8")
+            check("fonte padrão", "fonte=JetBrainsMono Nerd Font Medium\ntamanho_fonte=14\n" in ini, True)
+            for version, old, want, name in (("", "Consolas", "JetBrainsMono Nerd Font Medium 14", "Consolas da versão 1.0 vira o novo padrão"),
+                                             ("versao=2\n", "Consolas", "Consolas 12", "Consolas escolhida é mantida"),
+                                             ("versao=2\n", "JetBrainsMono NFM", "JetBrainsMono Nerd Font Medium 14", "padrão da versão 1.2 vira o novo")):
+                (tmp / "settings.ini").write_text(version + f"fonte={old}\ntamanho_fonte=12\n", encoding="utf-8")
                 app = App(exe)
                 app.close()
-                got = re.search(r"^fonte=(.*)$", (tmp / "settings.ini").read_text(encoding="utf-8"), re.M)[1]
+                got = " ".join(re.search(r"^fonte=(.*)\ntamanho_fonte=(.*)$", (tmp / "settings.ini").read_text(encoding="utf-8"), re.M).groups())
                 check(name, got, want)
 
         if part == "inicio":

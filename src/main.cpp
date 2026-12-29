@@ -98,7 +98,7 @@ const Cmd kCmds[] = {
 	{IDM_INDENT, L"Escolher recuo...", L"", 0, 0},
 	{IDM_EOL, L"Alternar fim de linha CRLF/LF", L"", 0, 0},
 	{IDM_FONT, L"Escolher fonte...", L"", 0, 0},
-	{IDM_FONTDEFAULT, L"Usar fonte padrão (Fira Code, a do LazyVim)", L"", 0, 0},
+	{IDM_FONTDEFAULT, L"Usar fonte padrão (JetBrainsMono Medium 14)", L"", 0, 0},
 	{IDM_SETTINGS, L"Abrir settings.ini", L"Ctrl+,", C, VK_OEM_COMMA},
 	{IDM_LANGFILE, L"Adicionar ou alterar linguagens", L"", 0, 0},
 	{IDM_RUN, L"Executar arquivo", L"F5", 0, VK_F5},
@@ -337,7 +337,10 @@ Session LoadSettings() {
 		}
 	}
 	// As versões antigas gravavam o padrão da época mesmo sem o usuário ter escolhido nada
-	if ((version < 2 && g_cfg.font == "Consolas") || (version < 3 && g_cfg.font == "JetBrainsMono NFM")) g_cfg.font = kDefaultFont;
+	if ((version < 2 && g_cfg.font == "Consolas") || (version < 4 && (g_cfg.font == "JetBrainsMono NFM" || g_cfg.font == "Fira Code DPC"))) {
+		g_cfg.font = kDefaultFont;
+		if (g_cfg.fontSize == 12) g_cfg.fontSize = EditorConfig().fontSize;
+	}
 	return s;
 }
 
@@ -345,7 +348,7 @@ void SaveSettings() {
 	std::string o = "# Dead Penguin Code\n# tema: claro (Dev-C++) ou escuro (Catppuccin Mocha)\n";
 	const auto put = [&](const char *k, const std::string &v) { o += std::string(k) + "=" + v + "\n"; };
 	const auto num = [&](const char *k, int v) { put(k, std::to_string(v)); };
-	num("versao", 3);
+	num("versao", 4);
 	put("tema", g_cfg.dark ? "escuro" : "claro");
 	put("fonte", g_cfg.font);
 	num("tamanho_fonte", g_cfg.fontSize);
@@ -424,8 +427,8 @@ void MakeFonts() {
 		if (f) DeleteObject(f);
 		f = CreateFontW(height, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, Widen(kDefaultFont).c_str());
 	};
-	make(g_ui, -Dpi(16), FW_NORMAL);
-	make(g_bold, -Dpi(16), FW_BOLD);
+	make(g_ui, -Dpi(15), FW_NORMAL);
+	make(g_bold, -Dpi(15), FW_BOLD);
 	make(g_icons, -Dpi(18), FW_NORMAL);
 	make(g_sep, StatusH(), FW_NORMAL);
 	for (HWND h : {g_tree, g_findEdit, g_replEdit, g_palEdit, g_palList}) SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(g_ui), TRUE);
@@ -1682,7 +1685,7 @@ void RunCommand(int id) {
 	case IDM_TERMINAL: OpenTerminal(); break;
 	case IDM_ABOUT:
 		Ask(L"Dead Penguin Code " DPC_VERSION L"\n\nEditor nativo e leve, com " + std::to_wstring(Languages().size()) +
-				L" linguagens.\n\nUsa Scintilla e Lexilla, de Neil Hodgson.\nTemas: Dev-C++ Classic Plus e Catppuccin Mocha.\nFontes: Fira Code e Victor Mono (Nerd Fonts), licença OFL.", MB_ICONINFORMATION);
+				L" linguagens.\n\nUsa Scintilla e Lexilla, de Neil Hodgson.\nTemas: Dev-C++ Classic Plus e Catppuccin Mocha.\nFonte: JetBrains Mono (Nerd Fonts), licença OFL.", MB_ICONINFORMATION);
 		break;
 	}
 }

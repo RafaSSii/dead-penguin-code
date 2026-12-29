@@ -2,7 +2,7 @@
 
 # Dead Penguin Code
 
-Editor de código nativo para Windows, feito para ser mais leve que o VS Code. É um único executável de 5,7 MB em C++ e Win32, sem Electron e sem instalação.
+Editor de código nativo para Windows, feito para ser mais leve que o VS Code. É um único executável de 5,5 MB em C++ e Win32, sem Electron e sem instalação.
 
 ## Baixar
 
@@ -26,7 +26,7 @@ Mesmo arquivo C++ aberto, no mesmo computador (Windows 11), com o VS Code em per
 |---|---:|---:|
 | Memória RAM | 2,7 MB | 1.110 a 1.330 MB |
 | Processos | 1 | 9 |
-| Espaço em disco | 5,7 MB | 1.076 MB |
+| Espaço em disco | 5,5 MB | 1.076 MB |
 | Até a janela aparecer | 0,07 a 0,24 s | 0,29 a 0,53 s |
 
 Os números variam de máquina para máquina. Para medir na sua: `powershell -ExecutionPolicy Bypass -File tests\medir.ps1`.
@@ -37,7 +37,7 @@ O VS Code faz coisas que este editor não faz: extensões, depurador, Git integr
 
 - **239 linguagens** com realce de sintaxe, de Ada a Zig. Extensões desconhecidas recebem um realce genérico, e você pode [adicionar linguagens](#adicionar-uma-linguagem).
 - **Visual inspirado no [LazyVim](https://www.lazyvim.org/)**: tela inicial com atalhos de uma tecla, abas e explorador com ícones, barra de status com o modo e o ramo do Git, e paleta flutuante. É só a aparência: a edição é a comum, sem os modos do Vim.
-- **A fonte das imagens oficiais do LazyVim**, embutida: Fira Code a 12 pt com ligaduras, colunas de 9 px e linhas de 20 px, e Victor Mono nos itálicos. Para trocar: Exibir > Escolher fonte.
+- **Fonte JetBrainsMono Nerd Font Medium** a 14 pt, com ligaduras e ícones, embutida: não precisa instalar. Para trocar: Exibir > Escolher fonte.
 - Abas, explorador de arquivos, sessão restaurada e zoom.
 - Vários cursores, dobra de código, sugestão de palavras, fechamento de pares e recuo automático.
 - Localizar e substituir com expressões regulares, e busca em toda a pasta.
@@ -97,9 +97,9 @@ O catálogo embutido, com todas as chaves disponíveis, está em [`src/languages
 
 - [Scintilla e Lexilla](https://www.scintilla.org/), de Neil Hodgson: componente de edição e analisadores de sintaxe. As licenças estão em `third_party/`.
 - [Catppuccin](https://github.com/catppuccin/catppuccin): paleta Mocha.
-- [Fira Code](https://github.com/tonsky/FiraCode) e [Victor Mono](https://github.com/rubjo/victor-mono), nas versões da [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts), sob a licença OFL. A família embutida, "Fira Code DPC", é uma versão modificada com as medidas do LazyVim, gerada por [`tools/fonte.py`](tools/fonte.py).
+- [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), na versão da [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts), sob a licença OFL. [`tools/fonte.py`](tools/fonte.py) prepara a família embutida.
 - [Embarcadero Dev-C++](https://github.com/Embarcadero/Dev-Cpp): cores do tema Classic Plus.
 
 ## Licença
 
-[MIT](LICENSE). O Scintilla, o Lexilla e as fontes, em `third_party/`, mantêm as licenças próprias.
+[MIT](LICENSE). O Scintilla, o Lexilla e a JetBrains Mono, em `third_party/`, mantêm as licenças próprias.
